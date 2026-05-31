@@ -1,0 +1,14 @@
+{
+  "name": "polski/checkout-legal-checkboxes",
+  "version": "1.10.0",
+  "title": "Legal Checkboxes",
+  "description": "Checkout consent and acknowledgement checkboxes for WooCommerce stores in Poland.",
+  "category": "woocommerce",
+  "parent": [
+    "woocommerce/checkout-totals-block"
+  ],
+  "script": "file:./index.js",
+  "attributes": {},
+  "textdomain": "polski",
+  "apiVersion": 3
+}
