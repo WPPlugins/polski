@@ -300,9 +300,34 @@ return static function (Container $c): void {
         $c->get(\Polski\PageCompliance\PageComplianceService::class),
     ));
 
+    // AI Bridge: read-only commerce abilities (WP 6.9+ Abilities API).
+    $c->singleton(\Polski\Service\CommerceAbilitiesService::class, static fn () => new \Polski\Service\CommerceAbilitiesService(
+        $c->get(OmnibusService::class),
+        $c->get(\Polski\Service\GPSRService::class),
+        $c->get(PageComplianceService::class),
+        $c->get(\Polski\Service\StoreHealthMonitorService::class),
+    ));
+
+    // AI Bridge: draft-only AI-assisted product summary generator.
+    $c->singleton(\Polski\Service\AiProductSummaryService::class, static fn () => new \Polski\Service\AiProductSummaryService());
+    $c->singleton(\Polski\Rest\AiProductSummaryController::class, static fn () => new \Polski\Rest\AiProductSummaryController(
+        $c->get(\Polski\Service\AiProductSummaryService::class),
+    ));
+    $c->singleton(\Polski\Hook\AiProductSummaryHooks::class, static fn () => new \Polski\Hook\AiProductSummaryHooks(
+        $c->get(\Polski\Service\AiProductSummaryService::class),
+    ));
+
     // New modules: GPSR, Verified Review, DSA, KSeF-ready.
     $c->singleton(\Polski\Service\GPSRService::class, static fn () => new \Polski\Service\GPSRService(
         $c->get(TemplateLoader::class),
+    ));
+
+    // AI Bridge: draft-only AI-assisted GPSR safety-text generator.
+    $c->singleton(\Polski\Service\AiGpsrDraftService::class, static fn () => new \Polski\Service\AiGpsrDraftService(
+        $c->get(\Polski\Service\GPSRService::class),
+    ));
+    $c->singleton(\Polski\Rest\AiGpsrDraftController::class, static fn () => new \Polski\Rest\AiGpsrDraftController(
+        $c->get(\Polski\Service\AiGpsrDraftService::class),
     ));
     $c->singleton(\Polski\Service\VerifiedReviewService::class, static fn () => new \Polski\Service\VerifiedReviewService());
     $c->singleton(\Polski\Service\DSAService::class, static fn () => new \Polski\Service\DSAService(
