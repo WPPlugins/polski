@@ -789,6 +789,84 @@ return [
         'iban' => false,
     ],
 
+    // Consent Manager: cookie banner, categories, Google Consent Mode v2.
+    'polski_consent_manager' => [
+        'category_analytics' => true,
+        'category_marketing' => true,
+        'category_preferences' => true,
+        'heading' => '',
+        'banner_text' => __('Używamy plików cookie i podobnych technologii, aby zapewnić działanie serwisu, mierzyć ruch i personalizować treści. Możesz zaakceptować wszystkie, odrzucić nieobowiązkowe lub samodzielnie zarządzać wyborami.', 'polski'),
+        'accept_label' => __('Akceptuję wszystkie', 'polski'),
+        'reject_label' => __('Odrzuć nieobowiązkowe', 'polski'),
+        'manage_label' => __('Zarządzaj', 'polski'),
+        'save_label' => __('Zapisz wybory', 'polski'),
+        'position' => 'bottom',
+        'google_consent_mode' => true,
+    ],
+
+    // Tracking Tags: consent-gated client-side tags for marketing and analytics
+    // providers. The merchant enters their own ID/domain per provider. Ad pixels
+    // gate under the `marketing` consent category, analytics tools under
+    // `analytics`. GA4 / GTM are handled separately by the DataLayer module.
+    'polski_tracking_tags' => [
+        'meta_pixel_enabled' => false,
+        'meta_pixel_id' => '',
+        'tiktok_enabled' => false,
+        'tiktok_id' => '',
+        'microsoft_ads_enabled' => false,
+        'microsoft_ads_id' => '',
+        'clarity_enabled' => false,
+        'clarity_id' => '',
+        'linkedin_enabled' => false,
+        'linkedin_id' => '',
+        'pinterest_enabled' => false,
+        'pinterest_id' => '',
+        'matomo_enabled' => false,
+        'matomo_site_id' => '',
+        'matomo_url' => '',
+        'plausible_enabled' => false,
+        'plausible_domain' => '',
+        'posthog_enabled' => false,
+        'posthog_key' => '',
+        'twitter_enabled' => false,
+        'twitter_id' => '',
+        'google_ads_enabled' => false,
+        'google_ads_id' => '',
+        'hotjar_enabled' => false,
+        'hotjar_id' => '',
+        'inspectlet_enabled' => false,
+        'inspectlet_id' => '',
+        'crazy_egg_enabled' => false,
+        'crazy_egg_id' => '',
+        'simple_analytics_enabled' => false,
+    ],
+
+    // Custom Integrations: merchant-supplied snippets emitted to head or footer,
+    // each assigned a consent category and gated through the Consent Manager so
+    // it only runs after the matching category is granted. The repeatable list is
+    // stored as a JSON-encoded string under `snippets`.
+    'polski_custom_integrations' => [
+        'snippets' => '',
+    ],
+
+    // Safe Fonts: reduce and gate external Google Fonts requests. `optimize`
+    // appends display=swap and emits preconnect hints; `gate_until_consent`
+    // defers the Google Fonts stylesheet until the chosen consent category is
+    // granted. Self-hosting font files is out of scope for v1.
+    'polski_safe_fonts' => [
+        'optimize' => true,
+        'gate_until_consent' => false,
+        'consent_category' => 'preferences',
+    ],
+
+    // Custom Triggers: merchant-defined dataLayer events fired on simple page
+    // conditions (URL contains, or click on a CSS selector). The repeatable list
+    // is stored as a JSON-encoded string under `triggers`. A trigger may be
+    // gated behind a consent category.
+    'polski_custom_triggers' => [
+        'triggers' => '',
+    ],
+
     // DSA module: report form, contact email, per-product widget.
     'polski_dsa' => [
         'contact_email' => '',

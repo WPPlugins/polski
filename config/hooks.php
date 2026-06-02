@@ -51,6 +51,13 @@ use Polski\Service\AutoRestoreStockService;
 use Polski\Service\AjaxAddToCartService;
 use Polski\Service\CustomCheckoutFieldsService;
 use Polski\Service\DataLayerService;
+use Polski\Service\TrackingTagsService;
+use Polski\Service\ConsentManagerService;
+use Polski\Service\CustomIntegrationsService;
+use Polski\Service\SafeFontsService;
+use Polski\Service\CustomTriggersService;
+use Polski\Rest\ConsentController;
+use Polski\Admin\ConsentRecordsPage;
 use Polski\Service\StockExportService;
 use Polski\Service\ExpertReviewService;
 use Polski\Service\SocialLoginService;
@@ -116,6 +123,11 @@ return [
     AjaxAddToCartService::class,
     CustomCheckoutFieldsService::class,
     DataLayerService::class,
+    TrackingTagsService::class,
+    ConsentManagerService::class,
+    CustomIntegrationsService::class,
+    SafeFontsService::class,
+    CustomTriggersService::class,
     StockExportService::class,
     ExpertReviewService::class,
     SocialLoginService::class,
@@ -191,6 +203,10 @@ return [
     LegalPageController::class,
     SearchController::class,
     PageComplianceController::class,
+    ConsentController::class,
+
+    // Consent Manager admin records view.
+    ConsentRecordsPage::class,
 
     // Page compliance checker admin.
     PageCompliancePage::class,

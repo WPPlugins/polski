@@ -268,6 +268,35 @@ final class ModulesPage implements HasHooks
                 'links' => [],
                 'settings' => [],
             ],
+            [
+                'id' => 'consent_manager',
+                'name' => __('Consent Manager (cookie banner)', 'polski'),
+                'description' => __('A native cookie-consent banner with consent categories, Google Consent Mode v2 signalling, and blocking of scripts and iframes until the matching category is granted. Records each decision for your audit trail. Provides tools, not legal advice.', 'polski'),
+                'group' => __('Legal & Compliance', 'polski'),
+                'enabled' => false,
+                'icon' => 'dashicons-privacy',
+                'links' => [
+                    ['label' => __('Consent records', 'polski'), 'url' => admin_url('admin.php?page=polski-consent-records')],
+                ],
+                'settings' => [
+                    ['key' => '_consent_categories_header', 'label' => '', 'type' => 'html', 'html' => '<strong style="font-size:13px;">' . esc_html__('Enabled categories', 'polski') . '</strong><br><span class="description">' . esc_html__('Necessary cookies are always on and cannot be switched off.', 'polski') . '</span>'],
+                    ['key' => 'polski_consent_manager|category_analytics', 'label' => __('Analytics', 'polski'), 'type' => 'checkbox', 'default' => true],
+                    ['key' => 'polski_consent_manager|category_marketing', 'label' => __('Marketing', 'polski'), 'type' => 'checkbox', 'default' => true],
+                    ['key' => 'polski_consent_manager|category_preferences', 'label' => __('Preferences', 'polski'), 'type' => 'checkbox', 'default' => true],
+                    ['key' => 'polski_consent_manager|heading', 'label' => __('Banner heading', 'polski'), 'type' => 'text', 'default' => ''],
+                    ['key' => 'polski_consent_manager|banner_text', 'label' => __('Banner text', 'polski'), 'type' => 'textarea', 'default' => __('We use cookies and similar technologies to run this site, measure traffic, and personalise content. You can accept all, reject non-essential ones, or manage your choices.', 'polski')],
+                    ['key' => 'polski_consent_manager|accept_label', 'label' => __('Accept all label', 'polski'), 'type' => 'text', 'default' => __('Accept all', 'polski')],
+                    ['key' => 'polski_consent_manager|reject_label', 'label' => __('Reject all label', 'polski'), 'type' => 'text', 'default' => __('Reject all', 'polski')],
+                    ['key' => 'polski_consent_manager|manage_label', 'label' => __('Manage label', 'polski'), 'type' => 'text', 'default' => __('Manage', 'polski')],
+                    ['key' => 'polski_consent_manager|save_label', 'label' => __('Save choices label', 'polski'), 'type' => 'text', 'default' => __('Save choices', 'polski')],
+                    ['key' => 'polski_consent_manager|position', 'label' => __('Banner position', 'polski'), 'type' => 'select', 'default' => 'bottom', 'options' => [
+                        'bottom' => __('Bottom', 'polski'),
+                        'top' => __('Top', 'polski'),
+                        'center' => __('Center', 'polski'),
+                    ]],
+                    ['key' => 'polski_consent_manager|google_consent_mode', 'label' => __('Google Consent Mode v2', 'polski'), 'type' => 'checkbox', 'default' => true, 'hint' => __('Sends consent signals to Google tags (gtag / GTM) before they run.', 'polski')],
+                ],
+            ],
             // === Consumer Rights ===
             [
                 'id' => 'returns_rma',
@@ -1014,6 +1043,98 @@ final class ModulesPage implements HasHooks
                 ],
             ],
 
+            [
+                'id' => 'tracking_tags',
+                'name' => __('Tracking Tags', 'polski'),
+                'description' => __('Unified, consent-gated tag manager for marketing pixels and analytics tools. Enter your own tracking IDs; each tag fires only after the visitor grants the matching consent category. GA4 and GTM are handled by the GA4 DataLayer module.', 'polski'),
+                'group' => __('SEO & Optimization', 'polski'),
+                'enabled' => false,
+                'icon' => 'dashicons-chart-line',
+                'links' => [],
+                'settings' => [
+                    ['key' => '_tt_header_marketing', 'label' => '', 'type' => 'html', 'html' => '<strong style="font-size:13px;display:block;">' . esc_html__('Marketing pixels', 'polski') . '</strong><span style="font-size:12px;color:#646970;">' . esc_html__('Gated under the Marketing consent category.', 'polski') . '</span>'],
+                    ['key' => 'polski_tracking_tags|meta_pixel_enabled', 'label' => __('Meta Pixel', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|meta_pixel_id', 'label' => __('Meta Pixel ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Pixel ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|tiktok_enabled', 'label' => __('TikTok Pixel', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|tiktok_id', 'label' => __('TikTok Pixel ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Pixel ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|microsoft_ads_enabled', 'label' => __('Microsoft Advertising (Bing UET)', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|microsoft_ads_id', 'label' => __('UET Tag ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('UET Tag ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|linkedin_enabled', 'label' => __('LinkedIn Insight', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|linkedin_id', 'label' => __('LinkedIn Partner ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Partner ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|pinterest_enabled', 'label' => __('Pinterest Tag', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|pinterest_id', 'label' => __('Pinterest Tag ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Tag ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|twitter_enabled', 'label' => __('X / Twitter Ads', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|twitter_id', 'label' => __('X / Twitter Pixel ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Pixel ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|google_ads_enabled', 'label' => __('Google Ads', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|google_ads_id', 'label' => __('Google Ads Conversion ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => 'AW-XXXXXXXXX'],
+                    ['key' => '_tt_header_analytics', 'label' => '', 'type' => 'html', 'html' => '<strong style="font-size:13px;margin-top:8px;display:block;">' . esc_html__('Analytics and heatmaps', 'polski') . '</strong><span style="font-size:12px;color:#646970;">' . esc_html__('Gated under the Analytics consent category.', 'polski') . '</span>'],
+                    ['key' => 'polski_tracking_tags|clarity_enabled', 'label' => __('Microsoft Clarity', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|clarity_id', 'label' => __('Clarity Project ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Project ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|matomo_enabled', 'label' => __('Matomo', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|matomo_url', 'label' => __('Matomo URL', 'polski'), 'type' => 'text', 'default' => '', 'hint' => 'https://analytics.example.com/'],
+                    ['key' => 'polski_tracking_tags|matomo_site_id', 'label' => __('Matomo Site ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Site ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|plausible_enabled', 'label' => __('Plausible', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|plausible_domain', 'label' => __('Plausible domain', 'polski'), 'type' => 'text', 'default' => '', 'hint' => 'example.com'],
+                    ['key' => 'polski_tracking_tags|posthog_enabled', 'label' => __('PostHog', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|posthog_key', 'label' => __('PostHog project API key', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Project API key', 'polski')],
+                    ['key' => 'polski_tracking_tags|hotjar_enabled', 'label' => __('Hotjar', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|hotjar_id', 'label' => __('Hotjar Site ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Site ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|inspectlet_enabled', 'label' => __('Inspectlet', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|inspectlet_id', 'label' => __('Inspectlet WID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('WID', 'polski')],
+                    ['key' => 'polski_tracking_tags|crazy_egg_enabled', 'label' => __('Crazy Egg', 'polski'), 'type' => 'checkbox', 'default' => false],
+                    ['key' => 'polski_tracking_tags|crazy_egg_id', 'label' => __('Crazy Egg Account ID', 'polski'), 'type' => 'text', 'default' => '', 'hint' => __('Account ID', 'polski')],
+                    ['key' => 'polski_tracking_tags|simple_analytics_enabled', 'label' => __('Simple Analytics', 'polski'), 'type' => 'checkbox', 'default' => false],
+                ],
+            ],
+
+            [
+                'id' => 'safe_fonts',
+                'name' => __('Safe Fonts', 'polski'),
+                'description' => __('Reduce and gate external Google Fonts requests. Adds font-display and preconnect hints, and can defer the Google Fonts stylesheet until the visitor grants consent. Self-hosting font files is out of scope; this lowers and gates the external calls.', 'polski'),
+                'group' => __('SEO & Optimization', 'polski'),
+                'enabled' => false,
+                'icon' => 'dashicons-editor-textcolor',
+                'links' => [],
+                'settings' => [
+                    ['key' => 'polski_safe_fonts|optimize', 'label' => __('Optimise Google Fonts', 'polski'), 'type' => 'checkbox', 'default' => true, 'hint' => __('Append display=swap to the font URL and emit preconnect hints for the Google Fonts hosts.', 'polski')],
+                    ['key' => 'polski_safe_fonts|gate_until_consent', 'label' => __('Defer Google Fonts until consent', 'polski'), 'type' => 'checkbox', 'default' => false, 'hint' => __('Hold the Google Fonts stylesheet until the visitor grants the chosen consent category. A no-script fallback keeps fonts working when JavaScript is off.', 'polski')],
+                    ['key' => 'polski_safe_fonts|consent_category', 'label' => __('Consent category', 'polski'), 'type' => 'select', 'default' => 'preferences', 'options' => [
+                        'necessary' => __('Necessary', 'polski'),
+                        'preferences' => __('Preferences', 'polski'),
+                        'analytics' => __('Analytics', 'polski'),
+                        'marketing' => __('Marketing', 'polski'),
+                    ], 'hint' => __('Used only when deferring fonts until consent. Requires the Consent Manager module to be enabled.', 'polski')],
+                ],
+            ],
+
+            [
+                'id' => 'custom_integrations',
+                'name' => __('Custom Integrations', 'polski'),
+                'description' => __('Add your own scripts or snippets to the page head or footer. Each snippet is assigned a consent category and runs only after the visitor grants it, via the Consent Manager.', 'polski'),
+                'group' => __('Advanced & Tools', 'polski'),
+                'enabled' => false,
+                'icon' => 'dashicons-editor-code',
+                'links' => [],
+                'settings' => [
+                    ['key' => '_ci_intro', 'label' => '', 'type' => 'html', 'html' => '<span style="font-size:12px;color:#646970;">' . esc_html__('Each snippet is emitted as a consent-gated placeholder and only executes once the matching category is granted. Necessary snippets always run. Requires the Consent Manager module to actually gate execution.', 'polski') . '</span>'],
+                    ['key' => 'polski_custom_integrations|snippets', 'label' => __('Snippets', 'polski'), 'type' => 'integration_repeater', 'default' => ''],
+                ],
+            ],
+
+            [
+                'id' => 'custom_triggers',
+                'name' => __('Custom Triggers', 'polski'),
+                'description' => __('Push your own dataLayer events on simple page conditions, such as visiting a URL or clicking an element. Integrates with the GA4 DataLayer module.', 'polski'),
+                'group' => __('Advanced & Tools', 'polski'),
+                'enabled' => false,
+                'icon' => 'dashicons-randomize',
+                'links' => [],
+                'settings' => [
+                    ['key' => '_ct_intro', 'label' => '', 'type' => 'html', 'html' => '<span style="font-size:12px;color:#646970;">' . esc_html__('Each trigger pushes an event into window.dataLayer. Assign a consent category to hold a trigger until that category is granted (necessary always fires).', 'polski') . '</span>'],
+                    ['key' => 'polski_custom_triggers|triggers', 'label' => __('Triggers', 'polski'), 'type' => 'trigger_repeater', 'default' => ''],
+                ],
+            ],
+
             // === Integrations ===
             [
                 'id' => 'checkout_toolkit_integration',
@@ -1637,6 +1758,10 @@ final class ModulesPage implements HasHooks
                     }
                 }
                 echo '</select>';
+            } elseif ($type === 'integration_repeater') {
+                $this->renderIntegrationRepeater($inputName, (string) $currentValue);
+            } elseif ($type === 'trigger_repeater') {
+                $this->renderTriggerRepeater($inputName, (string) $currentValue);
             }
         }
 
@@ -1649,6 +1774,266 @@ final class ModulesPage implements HasHooks
         } else {
             echo '</div>';
         }
+    }
+
+    /**
+     * Consent category <option> list shared by the repeater editors.
+     *
+     * @return array<string, string>
+     */
+    private function consentCategoryOptions(): array
+    {
+        return [
+            'necessary' => __('Necessary', 'polski'),
+            'analytics' => __('Analytics', 'polski'),
+            'marketing' => __('Marketing', 'polski'),
+            'preferences' => __('Preferences', 'polski'),
+        ];
+    }
+
+    /**
+     * Decode a repeater JSON string into a list of associative rows.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function decodeRepeater(string $json): array
+    {
+        $decoded = $json !== '' ? json_decode($json, true) : [];
+
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        $rows = [];
+        foreach ($decoded as $row) {
+            if (is_array($row)) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Render the Custom Integrations repeatable editor. Each row carries a label,
+     * placement, consent category and code; the rows are serialised to a single
+     * hidden JSON field on submit by an inline controller.
+     */
+    private function renderIntegrationRepeater(string $inputName, string $json): void
+    {
+        $rows = $this->decodeRepeater($json);
+        $categories = $this->consentCategoryOptions();
+        $uid = 'polski-ci-' . wp_rand();
+
+        echo '<div class="polski-repeater" data-polski-repeater="integration" id="' . esc_attr($uid) . '">';
+        echo '<input type="hidden" name="' . esc_attr($inputName) . '" value="" data-polski-repeater-store>';
+        echo '<div data-polski-repeater-rows>';
+
+        if ($rows === []) {
+            $rows[] = ['label' => '', 'placement' => 'head', 'category' => 'necessary', 'code' => ''];
+        }
+
+        foreach ($rows as $row) {
+            $this->renderIntegrationRow($row, $categories);
+        }
+
+        echo '</div>';
+        printf(
+            '<button type="button" class="button button-small" data-polski-repeater-add>%s</button>',
+            esc_html__('Add snippet', 'polski'),
+        );
+        echo '</div>';
+
+        $this->printRepeaterScript($uid);
+    }
+
+    /**
+     * @param array<string, mixed>  $row
+     * @param array<string, string> $categories
+     */
+    private function renderIntegrationRow(array $row, array $categories): void
+    {
+        $label = isset($row['label']) ? (string) $row['label'] : '';
+        $placement = (isset($row['placement']) && $row['placement'] === 'footer') ? 'footer' : 'head';
+        $category = isset($row['category']) ? (string) $row['category'] : 'necessary';
+        $code = isset($row['code']) ? (string) $row['code'] : '';
+
+        echo '<div class="polski-repeater-row" data-polski-repeater-row style="border:1px solid #dcdcde;padding:8px;margin-bottom:8px;border-radius:4px;">';
+
+        printf(
+            '<input type="text" data-f="label" placeholder="%s" value="%s" style="width:100%%;font-size:12px;margin-bottom:4px;">',
+            esc_attr__('Label', 'polski'),
+            esc_attr($label),
+        );
+
+        echo '<div style="display:flex;gap:6px;margin-bottom:4px;">';
+
+        echo '<select data-f="placement" style="font-size:12px;">';
+        printf('<option value="head" %s>%s</option>', selected($placement, 'head', false), esc_html__('Head', 'polski'));
+        printf('<option value="footer" %s>%s</option>', selected($placement, 'footer', false), esc_html__('Footer', 'polski'));
+        echo '</select>';
+
+        echo '<select data-f="category" style="font-size:12px;">';
+        foreach ($categories as $val => $catLabel) {
+            printf('<option value="%s" %s>%s</option>', esc_attr($val), selected($category, $val, false), esc_html($catLabel));
+        }
+        echo '</select>';
+
+        echo '</div>';
+
+        printf(
+            '<textarea data-f="code" rows="3" placeholder="%s" style="width:100%%;font-size:12px;font-family:monospace;">%s</textarea>',
+            esc_attr__('<script>...</script> or inline JS', 'polski'),
+            esc_textarea($code),
+        );
+
+        printf(
+            '<button type="button" class="button-link" data-polski-repeater-remove style="color:#b32d2e;font-size:12px;">%s</button>',
+            esc_html__('Remove', 'polski'),
+        );
+
+        echo '</div>';
+    }
+
+    /**
+     * Render the Custom Triggers repeatable editor.
+     */
+    private function renderTriggerRepeater(string $inputName, string $json): void
+    {
+        $rows = $this->decodeRepeater($json);
+        $categories = $this->consentCategoryOptions();
+        $uid = 'polski-ct-' . wp_rand();
+
+        echo '<div class="polski-repeater" data-polski-repeater="trigger" id="' . esc_attr($uid) . '">';
+        echo '<input type="hidden" name="' . esc_attr($inputName) . '" value="" data-polski-repeater-store>';
+        echo '<div data-polski-repeater-rows>';
+
+        if ($rows === []) {
+            $rows[] = ['event' => '', 'condition' => 'page_url', 'value' => '', 'selector' => '', 'category' => 'necessary'];
+        }
+
+        foreach ($rows as $row) {
+            $this->renderTriggerRow($row, $categories);
+        }
+
+        echo '</div>';
+        printf(
+            '<button type="button" class="button button-small" data-polski-repeater-add>%s</button>',
+            esc_html__('Add trigger', 'polski'),
+        );
+        echo '</div>';
+
+        $this->printRepeaterScript($uid);
+    }
+
+    /**
+     * @param array<string, mixed>  $row
+     * @param array<string, string> $categories
+     */
+    private function renderTriggerRow(array $row, array $categories): void
+    {
+        $event = isset($row['event']) ? (string) $row['event'] : '';
+        $condition = (isset($row['condition']) && $row['condition'] === 'click') ? 'click' : 'page_url';
+        $value = isset($row['value']) ? (string) $row['value'] : '';
+        $selector = isset($row['selector']) ? (string) $row['selector'] : '';
+        $category = isset($row['category']) ? (string) $row['category'] : 'necessary';
+
+        echo '<div class="polski-repeater-row" data-polski-repeater-row style="border:1px solid #dcdcde;padding:8px;margin-bottom:8px;border-radius:4px;">';
+
+        printf(
+            '<input type="text" data-f="event" placeholder="%s" value="%s" style="width:100%%;font-size:12px;margin-bottom:4px;">',
+            esc_attr__('Event name (e.g. cta_click)', 'polski'),
+            esc_attr($event),
+        );
+
+        echo '<div style="display:flex;gap:6px;margin-bottom:4px;">';
+
+        echo '<select data-f="condition" style="font-size:12px;">';
+        printf('<option value="page_url" %s>%s</option>', selected($condition, 'page_url', false), esc_html__('URL contains', 'polski'));
+        printf('<option value="click" %s>%s</option>', selected($condition, 'click', false), esc_html__('Click on selector', 'polski'));
+        echo '</select>';
+
+        echo '<select data-f="category" style="font-size:12px;">';
+        foreach ($categories as $val => $catLabel) {
+            printf('<option value="%s" %s>%s</option>', esc_attr($val), selected($category, $val, false), esc_html($catLabel));
+        }
+        echo '</select>';
+
+        echo '</div>';
+
+        printf(
+            '<input type="text" data-f="value" placeholder="%s" value="%s" style="width:100%%;font-size:12px;margin-bottom:4px;">',
+            esc_attr__('URL fragment (for URL contains)', 'polski'),
+            esc_attr($value),
+        );
+        printf(
+            '<input type="text" data-f="selector" placeholder="%s" value="%s" style="width:100%%;font-size:12px;margin-bottom:4px;">',
+            esc_attr__('CSS selector (for click)', 'polski'),
+            esc_attr($selector),
+        );
+
+        printf(
+            '<button type="button" class="button-link" data-polski-repeater-remove style="color:#b32d2e;font-size:12px;">%s</button>',
+            esc_html__('Remove', 'polski'),
+        );
+
+        echo '</div>';
+    }
+
+    /**
+     * Inline controller that clones rows, removes rows, and serialises the
+     * repeater into its hidden JSON field on form submit. Scoped by container id.
+     */
+    private function printRepeaterScript(string $uid): void
+    {
+        $script = <<<JS
+(function(){
+    var root=document.getElementById({$this->jsString($uid)});
+    if(!root||root.dataset.polskiBound){return;}
+    root.dataset.polskiBound='1';
+    var rows=root.querySelector('[data-polski-repeater-rows]');
+    var store=root.querySelector('[data-polski-repeater-store]');
+    var form=root.closest('form');
+    function template(){
+        var first=rows.querySelector('[data-polski-repeater-row]');
+        var clone=first.cloneNode(true);
+        clone.querySelectorAll('[data-f]').forEach(function(el){
+            if(el.tagName==='SELECT'){el.selectedIndex=0;}else{el.value='';}
+        });
+        return clone;
+    }
+    root.addEventListener('click',function(e){
+        var add=e.target.closest('[data-polski-repeater-add]');
+        if(add){e.preventDefault();rows.appendChild(template());return;}
+        var rm=e.target.closest('[data-polski-repeater-remove]');
+        if(rm){e.preventDefault();var r=rm.closest('[data-polski-repeater-row]');
+            if(rows.querySelectorAll('[data-polski-repeater-row]').length>1){r.remove();}
+            else{r.querySelectorAll('[data-f]').forEach(function(el){if(el.tagName==='SELECT'){el.selectedIndex=0;}else{el.value='';}});}
+        }
+    });
+    function serialise(){
+        var out=[];
+        rows.querySelectorAll('[data-polski-repeater-row]').forEach(function(row){
+            var o={};
+            row.querySelectorAll('[data-f]').forEach(function(el){o[el.getAttribute('data-f')]=el.value;});
+            var empty=Object.keys(o).every(function(k){return String(o[k]).trim()==='';});
+            if(!empty){out.push(o);}
+        });
+        store.value=JSON.stringify(out);
+    }
+    if(form){form.addEventListener('submit',serialise);}
+})();
+JS;
+
+        wp_print_inline_script_tag($script);
+    }
+
+    /**
+     * JSON-encode a string for safe inlining inside a script (quotes included).
+     */
+    private function jsString(string $value): string
+    {
+        return (string) wp_json_encode($value);
     }
 
     /**
@@ -1779,6 +2164,7 @@ final class ModulesPage implements HasHooks
             'checkout_button' => true,
             'legal_checkboxes' => true,
             'consent_logging' => true,
+            'consent_manager' => false,
             'legal_pages' => true,
             'withdrawal' => true,
             'dispute_resolution' => true,
@@ -1821,6 +2207,10 @@ final class ModulesPage implements HasHooks
             'auto_restore_stock' => false,
             'ajax_add_to_cart' => false,
             'datalayer' => false,
+            'tracking_tags' => false,
+            'safe_fonts' => false,
+            'custom_integrations' => false,
+            'custom_triggers' => false,
             'stock_export' => false,
             'expert_reviews' => false,
             'social_login' => false,
@@ -2191,8 +2581,90 @@ final class ModulesPage implements HasHooks
             'number' => is_numeric($value) ? $value + 0 : 0,
             'textarea' => sanitize_textarea_field((string) $value),
             'email' => sanitize_email((string) $value),
+            'integration_repeater' => $this->sanitizeIntegrationRepeater((string) $value),
+            'trigger_repeater' => $this->sanitizeTriggerRepeater((string) $value),
             'select', 'delivery_time_select', 'text' => sanitize_text_field((string) $value),
             default => is_string($value) ? sanitize_text_field($value) : $value,
         };
+    }
+
+    /**
+     * Sanitise the Custom Integrations repeater JSON. Each row keeps a plain-text
+     * label, a constrained placement and consent category, and merchant code.
+     *
+     * The code is stored verbatim (it is the snippet the merchant chose to run on
+     * their own site, saved behind a capability + nonce check) but normalised
+     * with wp_check_invalid_utf8 to drop invalid byte sequences. It is never
+     * executed in PHP; on the front end it is emitted as a consent-gated
+     * text/plain placeholder.
+     */
+    private function sanitizeIntegrationRepeater(string $json): string
+    {
+        $rows = $this->decodeRepeater($json);
+        $clean = [];
+
+        $validCategories = ['necessary', 'analytics', 'marketing', 'preferences'];
+
+        foreach ($rows as $row) {
+            $code = isset($row['code']) ? wp_check_invalid_utf8((string) $row['code']) : '';
+
+            if (trim($code) === '') {
+                continue;
+            }
+
+            $placement = (isset($row['placement']) && $row['placement'] === 'footer') ? 'footer' : 'head';
+            $category = isset($row['category']) ? (string) $row['category'] : 'necessary';
+
+            if (! in_array($category, $validCategories, true)) {
+                $category = 'necessary';
+            }
+
+            $clean[] = [
+                'label' => isset($row['label']) ? sanitize_text_field((string) $row['label']) : '',
+                'placement' => $placement,
+                'category' => $category,
+                'code' => $code,
+            ];
+        }
+
+        return $clean === [] ? '' : (string) wp_json_encode($clean);
+    }
+
+    /**
+     * Sanitise the Custom Triggers repeater JSON. Event names, URL fragments and
+     * CSS selectors are stored as plain text; condition and category are
+     * constrained to known values.
+     */
+    private function sanitizeTriggerRepeater(string $json): string
+    {
+        $rows = $this->decodeRepeater($json);
+        $clean = [];
+
+        $validCategories = ['necessary', 'analytics', 'marketing', 'preferences'];
+
+        foreach ($rows as $row) {
+            $event = isset($row['event']) ? sanitize_text_field((string) $row['event']) : '';
+
+            if (trim($event) === '') {
+                continue;
+            }
+
+            $condition = (isset($row['condition']) && $row['condition'] === 'click') ? 'click' : 'page_url';
+            $category = isset($row['category']) ? (string) $row['category'] : 'necessary';
+
+            if (! in_array($category, $validCategories, true)) {
+                $category = 'necessary';
+            }
+
+            $clean[] = [
+                'event' => $event,
+                'condition' => $condition,
+                'value' => isset($row['value']) ? sanitize_text_field((string) $row['value']) : '',
+                'selector' => isset($row['selector']) ? sanitize_text_field((string) $row['selector']) : '',
+                'category' => $category,
+            ];
+        }
+
+        return $clean === [] ? '' : (string) wp_json_encode($clean);
     }
 }
