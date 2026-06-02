@@ -1,4 +1,4 @@
 <?php return array(
-    'dependencies' => array('wp-element', 'wp-components', 'wp-i18n', 'wp-api-fetch', 'wp-data'),
-    'version' => '19e7e5c87d9',
+    'dependencies' => array('wp-element', 'wp-components', 'wp-data', 'wp-i18n', 'wp-api-fetch'),
+    'version' => '19e87e625e8',
 );
