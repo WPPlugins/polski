@@ -1,1 +1,60 @@
-{"translation-revision-date":"2026-05-29T04:22:57+00:00","generator":"WP-CLI\/2.12.0","source":"resources\/js\/blocks\/product-slider\/index.js","domain":"messages","locale_data":{"messages":{"":{"domain":"messages","lang":"lt","plural-forms":"nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);"},"Title":["Pavadinimas"],"Show price":["Rodyti kain\u0105"],"Show title":["Rodyti pavadinim\u0105"],"Related products":["Susij\u0119 produktai"],"Product ID":["Produkto ID"],"Slider settings":["Slankiklio nustatymai"],"Source":["\u0160altinis"],"Upsell products":["Papildomo pardavimo produktai"],"Sale products":["Akcij\u0173 produktai"],"Featured products":["Rekomenduojami produktai"],"Optional for related and upsell sliders outside product templates.":["Pasirinktinai susijusi\u0173 ir papildomo pardavimo produkt\u0173 slankikliams u\u017e produkto \u0161ablon\u0173 rib\u0173."],"Product limit":["Produkt\u0173 limitas"],"Show add to cart":["Rodyti mygtuk\u0105 \u201e\u012e krep\u0161el\u012f\u201c"],"Polski Product Slider":["Polski produkt\u0173 slankiklis"],"Dynamic merchandising slider rendered on the frontend.":["Dinaminis prekybos slankiklis, rodomas parduotuv\u0117s s\u0105sajoje."]}}}
+{
+    "translation-revision-date": "2026-05-29T04:22:57+00:00",
+    "generator": "WP-CLI\/2.12.0",
+    "source": "resources\/js\/blocks\/product-slider\/index.js",
+    "domain": "messages",
+    "locale_data": {
+        "messages": {
+            "": {
+                "domain": "messages",
+                "lang": "lt",
+                "plural-forms": "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);"
+            },
+            "Title": [
+                "Pavadinimas"
+            ],
+            "Show price": [
+                "Rodyti kain\u0105"
+            ],
+            "Show title": [
+                "Rodyti pavadinim\u0105"
+            ],
+            "Related products": [
+                "Susij\u0119 produktai"
+            ],
+            "Product ID": [
+                "Produkto ID"
+            ],
+            "Slider settings": [
+                "Slankiklio nustatymai"
+            ],
+            "Source": [
+                "\u0160altinis"
+            ],
+            "Upsell products": [
+                "Papildomo pardavimo produktai"
+            ],
+            "Sale products": [
+                "Akcij\u0173 produktai"
+            ],
+            "Featured products": [
+                "Rekomenduojami produktai"
+            ],
+            "Optional for related and upsell sliders outside product templates.": [
+                "Pasirinktinai susijusi\u0173 ir papildomo pardavimo produkt\u0173 slankikliams u\u017e produkto \u0161ablon\u0173 rib\u0173."
+            ],
+            "Product limit": [
+                "Produkt\u0173 limitas"
+            ],
+            "Show add to cart": [
+                "Rodyti mygtuk\u0105 \u201e\u012e krep\u0161el\u012f\u201c"
+            ],
+            "Polski Product Slider": [
+                "Polski produkt\u0173 slankiklis"
+            ],
+            "Dynamic merchandising slider rendered on the frontend.": [
+                "Dinaminis prekybos slankiklis, rodomas parduotuv\u0117s s\u0105sajoje."
+            ]
+        }
+    }
+}

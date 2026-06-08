@@ -1,1 +1,48 @@
-{"translation-revision-date":"2026-05-29T04:22:57+00:00","generator":"WP-CLI\/2.12.0","source":"resources\/js\/blocks\/ajax-filters\/index.js","domain":"messages","locale_data":{"messages":{"":{"domain":"messages","lang":"zh_CN","plural-forms":"nplurals=1; plural=0;"},"Title":["\u6807\u9898"],"Show price":["\u663e\u793a\u4ef7\u683c"],"Show title":["\u663e\u793a\u6807\u9898"],"Show categories":["\u663e\u793a\u7c7b\u522b"],"Show brands":["\u663e\u793a\u54c1\u724c"],"Show attributes":["\u663e\u793a\u5c5e\u6027"],"Filter settings":["\u7b5b\u9009\u8bbe\u7f6e"],"Show stock":["\u663e\u793a\u5e93\u5b58"],"Show sale":["\u663e\u793a\u4fc3\u9500"],"Polski AJAX Filters":["Polski AJAX \u7b5b\u9009"],"Dynamic product filters rendered on the frontend.":["\u5728\u5e97\u94fa\u524d\u7aef\u663e\u793a\u7684\u52a8\u6001\u4ea7\u54c1\u7b5b\u9009\u3002"]}}}
+{
+    "translation-revision-date": "2026-05-29T04:22:57+00:00",
+    "generator": "WP-CLI\/2.12.0",
+    "source": "resources\/js\/blocks\/ajax-filters\/index.js",
+    "domain": "messages",
+    "locale_data": {
+        "messages": {
+            "": {
+                "domain": "messages",
+                "lang": "zh_CN",
+                "plural-forms": "nplurals=1; plural=0;"
+            },
+            "Title": [
+                "\u6807\u9898"
+            ],
+            "Show price": [
+                "\u663e\u793a\u4ef7\u683c"
+            ],
+            "Show title": [
+                "\u663e\u793a\u6807\u9898"
+            ],
+            "Show categories": [
+                "\u663e\u793a\u7c7b\u522b"
+            ],
+            "Show brands": [
+                "\u663e\u793a\u54c1\u724c"
+            ],
+            "Show attributes": [
+                "\u663e\u793a\u5c5e\u6027"
+            ],
+            "Filter settings": [
+                "\u7b5b\u9009\u8bbe\u7f6e"
+            ],
+            "Show stock": [
+                "\u663e\u793a\u5e93\u5b58"
+            ],
+            "Show sale": [
+                "\u663e\u793a\u4fc3\u9500"
+            ],
+            "Polski AJAX Filters": [
+                "Polski AJAX \u7b5b\u9009"
+            ],
+            "Dynamic product filters rendered on the frontend.": [
+                "\u5728\u5e97\u94fa\u524d\u7aef\u663e\u793a\u7684\u52a8\u6001\u4ea7\u54c1\u7b5b\u9009\u3002"
+            ]
+        }
+    }
+}

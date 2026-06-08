@@ -1,1 +1,60 @@
-{"translation-revision-date":"2026-05-29T04:22:57+00:00","generator":"WP-CLI\/2.12.0","source":"resources\/js\/blocks\/product-slider\/index.js","domain":"messages","locale_data":{"messages":{"":{"domain":"messages","lang":"zh_CN","plural-forms":"nplurals=1; plural=0;"},"Title":["\u6807\u9898"],"Show price":["\u663e\u793a\u4ef7\u683c"],"Show title":["\u663e\u793a\u6807\u9898"],"Related products":["\u76f8\u5173\u4ea7\u54c1"],"Product ID":["\u4ea7\u54c1 ID"],"Slider settings":["\u6ed1\u5757\u8bbe\u7f6e"],"Source":["\u6765\u6e90"],"Upsell products":["\u8ffd\u52a0\u9500\u552e\u4ea7\u54c1"],"Sale products":["\u4fc3\u9500\u4ea7\u54c1"],"Featured products":["\u63a8\u8350\u4ea7\u54c1"],"Optional for related and upsell sliders outside product templates.":["\u7528\u4e8e\u4ea7\u54c1\u6a21\u677f\u4e4b\u5916\u7684\u76f8\u5173\u4ea7\u54c1\u548c\u8ffd\u52a0\u9500\u552e\u6ed1\u5757\uff08\u53ef\u9009\uff09\u3002"],"Product limit":["\u4ea7\u54c1\u6570\u91cf\u4e0a\u9650"],"Show add to cart":["\u663e\u793a\u52a0\u5165\u8d2d\u7269\u8f66\u6309\u94ae"],"Polski Product Slider":["Polski \u4ea7\u54c1\u6ed1\u5757"],"Dynamic merchandising slider rendered on the frontend.":["\u5728\u5e97\u94fa\u524d\u7aef\u663e\u793a\u7684\u52a8\u6001\u8425\u9500\u6ed1\u5757\u3002"]}}}
+{
+    "translation-revision-date": "2026-05-29T04:22:57+00:00",
+    "generator": "WP-CLI\/2.12.0",
+    "source": "resources\/js\/blocks\/product-slider\/index.js",
+    "domain": "messages",
+    "locale_data": {
+        "messages": {
+            "": {
+                "domain": "messages",
+                "lang": "zh_CN",
+                "plural-forms": "nplurals=1; plural=0;"
+            },
+            "Title": [
+                "\u6807\u9898"
+            ],
+            "Show price": [
+                "\u663e\u793a\u4ef7\u683c"
+            ],
+            "Show title": [
+                "\u663e\u793a\u6807\u9898"
+            ],
+            "Related products": [
+                "\u76f8\u5173\u4ea7\u54c1"
+            ],
+            "Product ID": [
+                "\u4ea7\u54c1 ID"
+            ],
+            "Slider settings": [
+                "\u6ed1\u5757\u8bbe\u7f6e"
+            ],
+            "Source": [
+                "\u6765\u6e90"
+            ],
+            "Upsell products": [
+                "\u8ffd\u52a0\u9500\u552e\u4ea7\u54c1"
+            ],
+            "Sale products": [
+                "\u4fc3\u9500\u4ea7\u54c1"
+            ],
+            "Featured products": [
+                "\u63a8\u8350\u4ea7\u54c1"
+            ],
+            "Optional for related and upsell sliders outside product templates.": [
+                "\u7528\u4e8e\u4ea7\u54c1\u6a21\u677f\u4e4b\u5916\u7684\u76f8\u5173\u4ea7\u54c1\u548c\u8ffd\u52a0\u9500\u552e\u6ed1\u5757\uff08\u53ef\u9009\uff09\u3002"
+            ],
+            "Product limit": [
+                "\u4ea7\u54c1\u6570\u91cf\u4e0a\u9650"
+            ],
+            "Show add to cart": [
+                "\u663e\u793a\u52a0\u5165\u8d2d\u7269\u8f66\u6309\u94ae"
+            ],
+            "Polski Product Slider": [
+                "Polski \u4ea7\u54c1\u6ed1\u5757"
+            ],
+            "Dynamic merchandising slider rendered on the frontend.": [
+                "\u5728\u5e97\u94fa\u524d\u7aef\u663e\u793a\u7684\u52a8\u6001\u8425\u9500\u6ed1\u5757\u3002"
+            ]
+        }
+    }
+}

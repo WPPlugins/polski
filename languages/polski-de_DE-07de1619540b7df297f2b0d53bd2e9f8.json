@@ -1,1 +1,60 @@
-{"translation-revision-date":"2026-04-04T08:58:00+02:00","generator":"WP-CLI\/2.12.0","source":"resources\/js\/blocks\/product-slider\/index.js","domain":"messages","locale_data":{"messages":{"":{"domain":"messages","lang":"de_DE","plural-forms":"nplurals=2; plural=(n != 1);"},"Title":["Titel"],"Show price":["Preis anzeigen"],"Show title":["Titel anzeigen"],"Related products":["Verwandte Produkte"],"Product ID":["Produkt-ID"],"Slider settings":["Slider-Einstellungen"],"Source":["Quelle"],"Upsell products":["Upsell-Produkte"],"Sale products":["Angebotsprodukte"],"Featured products":["Hervorgehobene Produkte"],"Optional for related and upsell sliders outside product templates.":["Optional f\u00fcr Slider mit \u00e4hnlichen und Upsell-Produkten au\u00dferhalb von Produktvorlagen."],"Product limit":["Produktlimit"],"Show add to cart":["Schaltfl\u00e4che \u201eIn den Warenkorb\u201c anzeigen"],"Polski Product Slider":["Polski Produkt-Slider"],"Dynamic merchandising slider rendered on the frontend.":["Dynamischer Merchandising-Slider, der im Frontend angezeigt wird."]}}}
+{
+    "translation-revision-date": "2026-04-04T08:58:00+02:00",
+    "generator": "WP-CLI\/2.12.0",
+    "source": "resources\/js\/blocks\/product-slider\/index.js",
+    "domain": "messages",
+    "locale_data": {
+        "messages": {
+            "": {
+                "domain": "messages",
+                "lang": "de_DE",
+                "plural-forms": "nplurals=2; plural=(n != 1);"
+            },
+            "Title": [
+                "Titel"
+            ],
+            "Show price": [
+                "Preis anzeigen"
+            ],
+            "Show title": [
+                "Titel anzeigen"
+            ],
+            "Related products": [
+                "Verwandte Produkte"
+            ],
+            "Product ID": [
+                "Produkt-ID"
+            ],
+            "Slider settings": [
+                "Slider-Einstellungen"
+            ],
+            "Source": [
+                "Quelle"
+            ],
+            "Upsell products": [
+                "Upsell-Produkte"
+            ],
+            "Sale products": [
+                "Angebotsprodukte"
+            ],
+            "Featured products": [
+                "Hervorgehobene Produkte"
+            ],
+            "Optional for related and upsell sliders outside product templates.": [
+                "Optional f\u00fcr Slider mit \u00e4hnlichen und Upsell-Produkten au\u00dferhalb von Produktvorlagen."
+            ],
+            "Product limit": [
+                "Produktlimit"
+            ],
+            "Show add to cart": [
+                "Schaltfl\u00e4che \u201eIn den Warenkorb\u201c anzeigen"
+            ],
+            "Polski Product Slider": [
+                "Polski Produkt-Slider"
+            ],
+            "Dynamic merchandising slider rendered on the frontend.": [
+                "Dynamischer Merchandising-Slider, der im Frontend angezeigt wird."
+            ]
+        }
+    }
+}
