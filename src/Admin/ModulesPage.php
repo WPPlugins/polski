@@ -54,11 +54,107 @@ final class ModulesPage implements HasHooks
      */
     private function getModuleHelpTooltip(array $module): string
     {
+        // Explicit per-module help text ("what it is + what happens when enabled")
+        // takes priority, then an inline tooltip override, then the description.
+        $id = isset($module['id']) && is_string($module['id']) ? $module['id'] : '';
+        if ($id !== '') {
+            static $tips = null;
+            if ($tips === null) {
+                $tips = $this->getModuleTooltips();
+            }
+            if (isset($tips[$id]) && $tips[$id] !== '') {
+                return $tips[$id];
+            }
+        }
+
         if (isset($module['tooltip']) && is_string($module['tooltip']) && $module['tooltip'] !== '') {
             return $module['tooltip'];
         }
 
         return (string) ($module['description'] ?? '');
+    }
+
+    /**
+     * Long-form help shown in the module help tooltip: what the module is
+     * and what happens once it is enabled. Keyed by module id.
+     *
+     * @return array<string, string>
+     */
+    private function getModuleTooltips(): array
+    {
+        return [
+            'dynamic_pricing' => __('Automatic cart discounts based on spending or quantity. When enabled, shoppers get a percentage off once the cart subtotal hits a threshold, and bulk discounts when a product\'s quantity hits a threshold; applied automatically in the cart. Off by default.', 'polski'),
+            'unit_price' => __('Shows the price per unit, such as per 1 kg or per 100 ml. When enabled, a per-unit price appears next to product prices on shop and product pages, helping customers compare value, in line with Polish consumer law.', 'polski'),
+            'omnibus' => __('Tracks price history and shows the lowest price from the last 30 days on discounted products. When enabled, sale products display their lowest 30-day price near the price, helping you meet the EU Omnibus Directive (2019/2161).', 'polski'),
+            'tax_display' => __('Controls how VAT is shown on prices. When enabled, you can set gross or net price display, show VAT rate info, and support the small business VAT exemption (Art. 113), affecting prices shown to shoppers across the store.', 'polski'),
+            'oss_observer' => __('Watches your cross-border EU B2C sales against the OSS threshold. When enabled, it installs the One Stop Shop plugin, which monitors intra-EU B2C sales and flags when you approach the 10,000 EUR threshold for the year.', 'polski'),
+            'delivery_time' => __('Shows an estimated delivery time on product pages. When enabled, each product page displays its delivery estimate; you can set it per product or variation, with a default used when none is specified. Off until enabled.', 'polski'),
+            'shipping_notice' => __('Adds a link to your shipping costs page near prices. When enabled, a shipping costs info link appears next to the product price, so customers can check delivery charges before buying. Off until enabled.', 'polski'),
+            'checkout_button' => __('Changes the order button wording at checkout. When enabled, the place-order button reads "Order with obligation to pay", as required by Polish law, so it\'s clear the order creates a payment obligation.', 'polski'),
+            'legal_checkboxes' => __('Adds built-in consent checkboxes to checkout. When enabled, you can show up to 7 checkboxes (terms, privacy policy, right of withdrawal, digital content, delivery notifications, review reminder, marketing) for customers to accept during purchase.', 'polski'),
+            'nip_lookup' => __('Adds a NIP (tax ID) field at checkout. When enabled, customers can enter a NIP that is checked for a valid checksum, and company data is fetched automatically from the GUS REGON database to fill in business details.', 'polski'),
+            'consent_logging' => __('Keeps a record of customer consents. When enabled, every consent a customer gives is logged with IP address, browser (user agent), and timestamp, giving you an audit trail to support GDPR record-keeping. Off until enabled.', 'polski'),
+            'consent_manager' => __('A native cookie-consent banner. When enabled, visitors see a consent banner with categories, scripts and iframes are blocked until the matching category is granted, Google Consent Mode v2 signals are sent, and each decision is recorded. Provides tools, not legal advice.', 'polski'),
+            'returns_rma' => __('Lets customers request returns or complaints (RMA). When enabled, shoppers can open a complaint or return request from My Account on eligible orders; they get a confirmation email and you manage requests in an admin queue with statuses. Provides tools, not legal advice.', 'polski'),
+            'legal_pages' => __('Generates standard legal pages for you. When enabled, it can create Terms and Conditions, Privacy Policy, Right of Withdrawal, and Complaints pages, giving you a starting point for your store\'s required documents. Off until enabled.', 'polski'),
+            'withdrawal' => __('Handles 14-day right-of-withdrawal requests. When enabled, customers get a withdrawal form and a My Account action with a confirmation step and email; you can exclude specific products that are not eligible for withdrawal. Off until enabled.', 'polski'),
+            'dispute_resolution' => __('Shows EU Online Dispute Resolution (ODR) info. When enabled, your store displays information about the European Commission\'s ODR platform, typically in the footer or legal area, helping with consumer dispute transparency. Off until enabled.', 'polski'),
+            'email_attachments' => __('Attaches your legal documents to order confirmation emails. When enabled, the content of pages like Terms and Conditions, Privacy Policy, and Right of Withdrawal is included with the confirmation email each customer receives after placing an order.', 'polski'),
+            'manufacturer' => __('Adds manufacturer and GPSR product safety details to your products. When enabled, you can enter manufacturer info, an EU responsible person, safety documents, and instructions per product, which then appear for shoppers on the product page.', 'polski'),
+            'food_module' => __('Adds food and supplement product details to your products. When enabled, you can enter nutrition facts, allergens, ingredients, Nutri-Score, alcohol content, country of origin, and distributor per product, which then show to shoppers on the product page.', 'polski'),
+            'power_supply' => __('Adds energy consumption details for electrical devices. When enabled, you can enter energy label data per product, which is then displayed to shoppers on the product page for electrical items.', 'polski'),
+            'double_opt_in' => __('Verifies a customer\'s email address when they register an account. When enabled, new sign-ups receive an activation link by email and cannot log in until they confirm it, helping confirm real email addresses. Off until enabled.', 'polski'),
+            'ajax_search' => __('Speeds up product search with instant suggestions as shoppers type. When enabled, your store\'s search box shows live product matches (including by SKU and category) without reloading the page, kept lightweight for fast page performance. Off until enabled.', 'polski'),
+            'brands' => __('Adds product brands as a separate feature from the manufacturer. When enabled, you can assign brands to products using a dedicated brand taxonomy, and brand info appears for shoppers on product pages and listings. Off until enabled.', 'polski'),
+            'ajax_filters' => __('Lets shoppers filter product listings without reloading the page. When enabled, customers can narrow results by category, brand, price, stock status, sale, and attributes, with the listing updating instantly. Off until enabled.', 'polski'),
+            'wishlist' => __('Lets shoppers save favorite products for later. When enabled, both guests and logged-in customers can add or remove items instantly, and logged-in customers see their saved list in My Account. Off until enabled.', 'polski'),
+            'compare' => __('Lets shoppers compare products side by side. When enabled, guests and logged-in customers can add products to a comparison table that highlights differences, and customers can view it in My Account. Off until enabled.', 'polski'),
+            'quick_view' => __('Lets shoppers preview a product without leaving the listing. When enabled, a lightweight pop-up opens from product listings showing the price, gallery, variations, and basic purchase info. Off until enabled.', 'polski'),
+            'badge_management' => __('Adds merchandising badges to your products. When enabled, badges appear on product pages and listings for shoppers, set either automatically by conditions you choose or manually per product. Off until enabled.', 'polski'),
+            'tab_manager' => __('Lets you add extra tabs to product pages. When enabled, shoppers see additional tabs with content you set per product, plus global tabs for shipping, returns, and business information. Off until enabled.', 'polski'),
+            'featured_video' => __('Adds a video to your product pages. When enabled, shoppers see a product video on the product page, embedded from YouTube, Vimeo, or uploaded as a local MP4 file. Off until enabled.', 'polski'),
+            'gallery_zoom' => __('Adds lightweight image zoom and a simple gallery lightbox, with no heavy external slider libraries. When enabled, product image zoom and a click-to-enlarge lightbox become available to shoppers on product pages. Off until enabled.', 'polski'),
+            'product_slider_carousel' => __('Adds a lightweight product slider using scroll-snap to show related, sale or featured products. When enabled, you can place a swipeable product carousel that displays to shoppers on the storefront. Off until enabled.', 'polski'),
+            'waitlist' => __('Captures interest in out-of-stock products. When enabled, shoppers can enter their email on sold-out products to join a waitlist and get an automatic notification when the item is back in stock. Off until enabled.', 'polski'),
+            'infinite_scroll' => __('Loads more products as shoppers browse listings. When enabled, WooCommerce archive pages load further products automatically or via a load-more button instead of paging. Off until enabled.', 'polski'),
+            'popup' => __('Shows a promotional or lead-capture popup to visitors. When enabled, a lightweight popup appears based on the delay, frequency, and page locations you set. Off until enabled.', 'polski'),
+            'gpsr' => __('Provides tools for displaying EU product safety (GPSR) details. When enabled, you can add manufacturer and importer data, responsible person, product identifiers, safety warnings, and instructions to products, with CSV bulk import or export. Off until enabled.', 'polski'),
+            'verified_review' => __('Shows a trust badge on reviews left by real buyers. When enabled, reviews from customers who actually bought the product display a verified purchase badge on the product page, so shoppers can tell genuine buyer feedback from the rest.', 'polski'),
+            'green_claims' => __('Adds product fields for backing up environmental claims. When enabled, each product gains fields for the basis of an ecological claim, a certificate link, and an expiration date, helping you prepare for the anti-greenwashing directive (September 2026).', 'polski'),
+            'dsa_toolkit' => __('Provides Digital Services Act tools for your store. When enabled, you get contact point settings, a public report form for illegal content or products via the [polski_dsa_report] shortcode, and an admin screen where staff review submitted reports.', 'polski'),
+            'ksef_ready' => __('Helps you spot orders that may need KSeF invoicing. When enabled, orders are checked by NIP and flagged when KSeF invoicing may apply, with integration hooks and an admin status indicator shown to your team.', 'polski'),
+            'security_incidents' => __('A log for tracking security incidents, built with CRA in mind. When enabled, staff get an admin log to record vulnerabilities, breaches, and third-party failures, track their status and follow-up, and export everything to CSV.', 'polski'),
+            'store_health' => __('Quietly watches your store for problems. When enabled, it passively monitors front-end fatal errors, checkout failure rate, and sales anomalies, checking every 5 minutes and sending email or webhook alerts. It never places test orders.', 'polski'),
+            'ai_bridge' => __('Lets AI assistants safely read selected store data. When enabled, read-only data like price history, product safety info, store health, page checks, and product facts is exposed to AI assistants and the Site Editor via the WordPress Abilities API. Off by default.', 'polski'),
+            'schema_org' => __('Adds structured data so search engines understand your products. When enabled, advanced JSON-LD tags are injected automatically into your pages to support product indexing by Google, while preserving the plugin\'s own data.', 'polski'),
+            'tracking_tags' => __('A consent-gated tag manager for marketing tags. When enabled, it adds a unified place to manage tracking tags that fire only after visitor consent, so tools like GA4 and GTM load on your store in line with your consent settings.', 'polski'),
+            'safe_fonts' => __('Reduces and controls external Google Fonts requests on your store. When enabled, font-display and preconnect hints are added to your pages, and the Google Fonts stylesheet can be held back until a visitor grants the matching consent, helping with privacy and load speed.', 'polski'),
+            'custom_integrations' => __('Lets you add your own scripts or snippets to the page head or footer. When enabled, each snippet you add is tied to a consent category and runs only after the visitor grants that consent through the Consent Manager, so your custom code respects shoppers\' choices.', 'polski'),
+            'custom_triggers' => __('Lets you push your own dataLayer events based on simple page conditions. When enabled, events fire when a visitor lands on a chosen URL or clicks a chosen element, feeding into the GA4 DataLayer module for your analytics and tag setup.', 'polski'),
+            'checkout_toolkit_integration' => __('Keeps your settings and messages compatible with popular checkout field add-ons and product data. When enabled, the plugin detects supported checkout extensions, cookies, and product data, then adjusts its own behaviour so labels and consent prompts display correctly at checkout.', 'polski'),
+            'site_audit' => __('Automatically checks your store for the most common store-setup issues. When enabled, it scans for things like missing legal pages, pre-ticked checkboxes, company data, GDPR, and Omnibus items, and shows you a report in the admin so you can fix gaps yourself.', 'polski'),
+            'plugin_data' => __('Controls what happens to Polski\'s data if you remove the plugin. When enabled, you decide whether Polski deletes its database tables, settings, and stored logs on uninstall, so you can keep your data or wipe it cleanly when removing the plugin from WordPress.', 'polski'),
+            'cra_readiness' => __('Provides tools to help with Cyber Resilience Act (CRA) readiness. When enabled, it can publish a security.txt file (RFC 9116) with your security contact and vulnerability reporting policy, making it easier for researchers to report security issues responsibly.', 'polski'),
+            'dpa_tracker' => __('Helps you keep a GDPR data-processing registry for your store. When enabled, it detects third-party services that process your customers\' personal data and lets you track the status of each data processing agreement (DPA) from the admin.', 'polski'),
+            'minimum_order' => __('Sets a minimum order value or item count before customers can check out. When enabled, shoppers who haven\'t reached the minimum see a notice on the cart and checkout pages, and checkout stays blocked until they add enough.', 'polski'),
+            'review_requests' => __('Sends automatic emails asking customers to review what they bought. When enabled, after an order is completed buyers get an email with product images and review links, plus an opt-out option.', 'polski'),
+            'from_price' => __('Shows a single from-price instead of a price range on variable products. When enabled, shop archives and product pages display the lowest price as a clean from-amount rather than a low-to-high range.', 'polski'),
+            'auto_restore_stock' => __('Puts stock back automatically when orders don\'t go through. When enabled, products from orders that are cancelled, refunded or failed are returned to inventory without any manual work.', 'polski'),
+            'ajax_add_to_cart' => __('Lets customers add items to the cart without reloading the page, including variable products. When enabled, products are added in the background on single product pages and a toast notification confirms success.', 'polski'),
+            'datalayer' => __('Tracks ecommerce activity for Google Analytics 4 via dataLayer. When enabled, events like view_item, add_to_cart, begin_checkout and purchase are sent to your GA4 setup, working with a GTM container or gtag.js.', 'polski'),
+            'stock_export' => __('Exports your WooCommerce product stock to a CSV file. When enabled, a Stock Export tool appears under Products where you can choose fields, filter by stock threshold and include variations.', 'polski'),
+            'social_login' => __('Lets customers register and sign in using Google or Facebook. When enabled, branded login buttons appear on My Account, checkout and the WordPress login form, and customer accounts are created automatically.', 'polski'),
+            'product_authors' => __('Adds a custom taxonomy for product authors or creators. When enabled, you can assign authors to products and group them, useful for stores selling books or creator-made items.', 'polski'),
+            'expert_reviews' => __('Lets you publish editorial, in-house reviews of products. When enabled, you get a new section to write expert reviews with ratings and verdicts, linked to products and shown on product pages with Schema.org markup that helps with SEO.', 'polski'),
+            'social_proof' => __('Displays recent-purchase popups to build trust. When enabled, small floating notifications about recent orders appear to your shoppers in a position and timing you choose, loaded smoothly via AJAX and built to be privacy-aware.', 'polski'),
+            'product_qa' => __('Adds a questions-and-answers section to product pages. When enabled, customers can ask questions and anyone can answer, you get email alerts for new questions, answers can be voted on, and Schema.org QAPage markup helps with SEO.', 'polski'),
+            'trust_badges' => __('Shows reassurance icons like secure payment, fast delivery, returns, and quality guarantee. When enabled, these configurable trust signals appear to shoppers on your product, cart, and checkout pages.', 'polski'),
+            'live_cart' => __('Adds a slide-in cart drawer. When enabled, a sidebar opens for the shopper whenever they add a product, showing cart items, the subtotal, a free-shipping progress bar, and a quick link to checkout.', 'polski'),
+            'price_history_chart' => __('Shows how a product\'s price has changed over time. When enabled, shoppers see a small SVG price-trend chart on product pages covering the last 30, 90, or 180 days, using your Omnibus price data.', 'polski'),
+            'order_export' => __('Exports your WooCommerce orders to a spreadsheet file. When enabled, you get an admin tool to download orders as CSV, choosing which fields to include and filtering by date range and order status.', 'polski'),
+            'faq' => __('Lets you create a frequently-asked-questions section. When enabled, you can add FAQs with categories and place them on any page as an accordion shortcode, with Schema.org FAQPage data that helps with SEO rich snippets.', 'polski'),
+            'custom_checkout_fields' => __('Lets you customise your checkout form. When enabled, you can add, edit, reorder, and choose types for checkout fields, and the collected values appear in the admin order, customer emails, and My Account.', 'polski'),
+        ];
     }
 
     /**
@@ -77,7 +173,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'dynamic_pricing',
                 'name' => __('Promotions / dynamic pricing', 'polski'),
                 'description' => __('Automatic cart discounts: a percentage off when the cart subtotal reaches a threshold, and a percentage off a product line when its quantity reaches a threshold (bulk discount). Off by default.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-tag',
                 'links' => [],
@@ -93,7 +189,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'unit_price',
                 'name' => __('Unit price', 'polski'),
                 'description' => __('Display price per unit (e.g. per 1 kg, per 100 ml) according to Polish consumer law.', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => true,
                 'icon' => 'dashicons-tag',
                 'links' => [],
@@ -106,7 +202,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'omnibus',
                 'name' => __('Lowest price (Omnibus)', 'polski'),
                 'description' => __('Track price history and display the lowest price from the last 30 days for products on sale. Required by the Omnibus Directive (EU 2019/2161).', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => true,
                 'icon' => 'dashicons-chart-line',
                 'links' => [],
@@ -139,7 +235,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'tax_display',
                 'name' => __('VAT Display', 'polski'),
                 'description' => __('Configuration for gross/net prices display, VAT rate info, and small business exemption support (Art. 113 of the VAT Act).', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => true,
                 'icon' => 'dashicons-money-alt',
                 'links' => [],
@@ -154,11 +250,11 @@ final class ModulesPage implements HasHooks
                 'id' => 'oss_observer',
                 'name' => __('OSS observer', 'polski'),
                 'description' => __('Observe the OSS delivery threshold of the current year. Enabling this will install the One Stop Shop plugin, which monitors your intra-EU B2C sales and flags when you approach the €10,000 threshold.', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => false,
                 'icon' => 'dashicons-chart-area',
                 'links' => [
-                    ['label' => __('About OSS procedure', 'polski'), 'url' => 'https://vendidero.github.io/one-stop-shop-woocommerce'],
+                    ['label' => __('About OSS procedure', 'polski'), 'url' => 'https://polski.wppoland.com/prices/oss-observer/'],
                 ],
                 'settings' => [
                     ['key' => '_oss_integration_status', 'label' => '', 'type' => 'html', 'html' => $this->getOssStatusHtml()],
@@ -168,7 +264,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'delivery_time',
                 'name' => __('Delivery time', 'polski'),
                 'description' => __('Display estimated delivery time on the product page. Configuration per product or variation with default fallback.', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => true,
                 'icon' => 'dashicons-clock',
                 'links' => [],
@@ -182,7 +278,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'shipping_notice',
                 'name' => __('Shipping costs info', 'polski'),
                 'description' => __('Link to a shipping costs page displayed next to the product price.', 'polski'),
-                'group' => __('Prices and Display', 'polski'),
+                'group' => 'Prices and Display',
                 'enabled' => true,
                 'icon' => 'dashicons-car',
                 'links' => [],
@@ -196,7 +292,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'checkout_button',
                 'name' => __('Checkout button', 'polski'),
                 'description' => __('Change order button text to "Order with obligation to pay" according to Polish law.', 'polski'),
-                'group' => __('Checkout and Orders', 'polski'),
+                'group' => 'Checkout and Orders',
                 'enabled' => true,
                 'icon' => 'dashicons-cart',
                 'links' => [],
@@ -208,7 +304,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'legal_checkboxes',
                 'name' => __('Legal checkboxes', 'polski'),
                 'description' => __('7 built-in checkboxes: terms and conditions, privacy policy, right of withdrawal, digital content, delivery notifications, review reminder, marketing.', 'polski'),
-                'group' => __('Checkout and Orders', 'polski'),
+                'group' => 'Checkout and Orders',
                 'enabled' => true,
                 'icon' => 'dashicons-yes-alt',
                 'links' => [],
@@ -247,7 +343,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'nip_lookup',
                 'name' => __('NIP - Verification and Autocomplete', 'polski'),
                 'description' => __('NIP field on the checkout page with checksum validation. Automatic retrieval of company data from the GUS REGON database after entering NIP.', 'polski'),
-                'group' => __('Checkout and Orders', 'polski'),
+                'group' => 'Checkout and Orders',
                 'enabled' => false,
                 'pro' => false,
                 'icon' => 'dashicons-building',
@@ -262,7 +358,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'consent_logging',
                 'name' => __('Consent Logging (GDPR)', 'polski'),
                 'description' => __('Recording all consents given by customers with IP address, user agent, and timestamp. GDPR compliant.', 'polski'),
-                'group' => __('Checkout and Orders', 'polski'),
+                'group' => 'Checkout and Orders',
                 'enabled' => true,
                 'icon' => 'dashicons-shield',
                 'links' => [],
@@ -272,11 +368,11 @@ final class ModulesPage implements HasHooks
                 'id' => 'consent_manager',
                 'name' => __('Consent Manager (cookie banner)', 'polski'),
                 'description' => __('A native cookie-consent banner with consent categories, Google Consent Mode v2 signalling, and blocking of scripts and iframes until the matching category is granted. Records each decision for your audit trail. Provides tools, not legal advice.', 'polski'),
-                'group' => __('Legal & Compliance', 'polski'),
+                'group' => 'Legal & Compliance',
                 'enabled' => false,
                 'icon' => 'dashicons-privacy',
                 'links' => [
-                    ['label' => __('Consent records', 'polski'), 'url' => admin_url('admin.php?page=polski-consent-records')],
+                    ['label' => __('Consent records', 'polski'), 'url' => admin_url('admin.php?page=polski&tab=reports&view=consent')],
                 ],
                 'settings' => [
                     ['key' => '_consent_categories_header', 'label' => '', 'type' => 'html', 'html' => '<strong style="font-size:13px;">' . esc_html__('Enabled categories', 'polski') . '</strong><br><span class="description">' . esc_html__('Necessary cookies are always on and cannot be switched off.', 'polski') . '</span>'],
@@ -302,7 +398,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'returns_rma',
                 'name' => __('Returns & complaints (RMA)', 'polski'),
                 'description' => __('Let customers open a complaint (reklamacja) or return (zwrot) request from My Account for eligible orders, with a confirmation email and an admin queue with statuses. Provides tools, not legal advice.', 'polski'),
-                'group' => __('Consumer Rights', 'polski'),
+                'group' => 'Consumer Rights',
                 'enabled' => false,
                 'icon' => 'dashicons-undo',
                 'links' => [],
@@ -315,7 +411,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'legal_pages',
                 'name' => __('Legal Pages', 'polski'),
                 'description' => __('Automatic generation of pages: Terms and Conditions, Privacy Policy, Right of Withdrawal, Complaints.', 'polski'),
-                'group' => __('Consumer Rights', 'polski'),
+                'group' => 'Consumer Rights',
                 'enabled' => true,
                 'icon' => 'dashicons-media-document',
                 'links' => [],
@@ -327,7 +423,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'withdrawal',
                 'name' => __('Right of withdrawal (14 days)', 'polski'),
                 'description' => __('Withdrawal request form, My Account action with confirmation step, confirmation email, and per-product exclusions.', 'polski'),
-                'group' => __('Consumer Rights', 'polski'),
+                'group' => 'Consumer Rights',
                 'enabled' => true,
                 'icon' => 'dashicons-undo',
                 'links' => [],
@@ -367,7 +463,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'dispute_resolution',
                 'name' => __('Dispute Resolution (ODR)', 'polski'),
                 'description' => __('Displaying information about the European Commission\'s Online Dispute Resolution (ODR) platform.', 'polski'),
-                'group' => __('Consumer Rights', 'polski'),
+                'group' => 'Consumer Rights',
                 'enabled' => true,
                 'icon' => 'dashicons-admin-site-alt3',
                 'links' => [],
@@ -412,7 +508,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'email_attachments',
                 'name' => __('Legal Email Attachments', 'polski'),
                 'description' => __('Attaching legal pages content (terms, privacy policy, right of withdrawal) to order confirmation emails.', 'polski'),
-                'group' => __('Consumer Rights', 'polski'),
+                'group' => 'Consumer Rights',
                 'enabled' => true,
                 'icon' => 'dashicons-email',
                 'links' => [],
@@ -428,7 +524,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'manufacturer',
                 'name' => __('Manufacturer and GPSR', 'polski'),
                 'description' => __('Manufacturer information, responsible person (GPSR), safety documents, safety instructions.', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => true,
                 'icon' => 'dashicons-building',
                 'links' => [],
@@ -438,7 +534,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'food_module',
                 'name' => __('Food and Supplements', 'polski'),
                 'description' => __('Nutrition facts table, allergens, ingredients, Nutri-Score, alcohol content, country of origin, distributor.', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => false,
                 'icon' => 'dashicons-carrot',
                 'links' => [],
@@ -469,7 +565,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'power_supply',
                 'name' => __('Power Supply Info', 'polski'),
                 'description' => __('Energy consumption data for electrical devices (energy labels).', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => false,
                 'icon' => 'dashicons-lightbulb',
                 'links' => [],
@@ -481,7 +577,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'double_opt_in',
                 'name' => __('Double Opt-In (DOI)', 'polski'),
                 'description' => __('Email address verification during account registration. Activation link sent by email, login block for unactivated accounts.', 'polski'),
-                'group' => __('Customer Account', 'polski'),
+                'group' => 'Customer Account',
                 'enabled' => false,
                 'icon' => 'dashicons-lock',
                 'links' => [],
@@ -506,7 +602,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'ajax_search',
                 'name' => __('AJAX Search', 'polski'),
                 'description' => __('Fast product suggestions while typing, with SKU support, categories, and a lightweight front-end friendly for web vitals.', 'polski'),
-                'group' => __('Sales and B2B', 'polski'),
+                'group' => 'Sales and B2B',
                 'enabled' => false,
                 'icon' => 'dashicons-search',
                 'links' => [],
@@ -539,7 +635,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'brands',
                 'name' => __('Brands', 'polski'),
                 'description' => __('Support for product brands independent of the manufacturer, with views on product pages and listings, and its own taxonomy.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-tag',
                 'links' => [],
@@ -556,7 +652,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'ajax_filters',
                 'name' => __('AJAX Filters', 'polski'),
                 'description' => __('Filtering product listings without page reload, including categories, brands, price, stock status, sale, and attributes.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-filter',
                 'links' => [],
@@ -607,7 +703,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'wishlist',
                 'name' => __('Wishlist', 'polski'),
                 'description' => __('Saving favorite products for guests and logged-in users, with a list in the customer account and AJAX add/remove.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-heart',
                 'links' => [],
@@ -637,7 +733,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'compare',
                 'name' => __('Product Comparison', 'polski'),
                 'description' => __('Product comparison tool with features table, highlight differences, guest and customer support, and view in My Account.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-randomize',
                 'links' => [],
@@ -683,7 +779,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'quick_view',
                 'name' => __('Quick View', 'polski'),
                 'description' => __('Lightweight product modal on listings, with support for variations, prices, gallery, and basic purchase information.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-visibility',
                 'links' => [],
@@ -721,7 +817,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'badge_management',
                 'name' => __('Badge Management', 'polski'),
                 'description' => __('Merchandising badges on product pages and listings, with automatic conditions and manual per-product highlights.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-awards',
                 'links' => [],
@@ -753,7 +849,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'tab_manager',
                 'name' => __('Tab Manager', 'polski'),
                 'description' => __('Additional product tabs with content per product and global tabs for shipping, returns, and business information.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-index-card',
                 'links' => [],
@@ -776,7 +872,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'featured_video',
                 'name' => __('Featured Video', 'polski'),
                 'description' => __('Product video on the product page, embedded from YouTube, Vimeo, or as a local MP4 file in the media section.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-video-alt3',
                 'links' => [],
@@ -794,7 +890,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'gallery_zoom',
                 'name' => __('Gallery & Zoom', 'polski'),
                 'description' => __('Lightweight image zoom and simple gallery lightbox without external slider libraries.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-format-gallery',
                 'links' => [],
@@ -811,7 +907,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'product_slider_carousel',
                 'name' => __('Product Slider Carousel', 'polski'),
                 'description' => __('Lightweight product slider based on scroll-snap, with related, sale, or featured products.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-images-alt2',
                 'links' => [],
@@ -838,7 +934,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'waitlist',
                 'name' => __('Waitlist', 'polski'),
                 'description' => __('Waitlist for out-of-stock products, with email signup and automatic notifications upon restock.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-email-alt',
                 'links' => [],
@@ -868,7 +964,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'infinite_scroll',
                 'name' => __('Infinite Scrolling', 'polski'),
                 'description' => __('Lightweight loading of subsequent products on WooCommerce archives, with button mode or automatic loading.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-update-alt',
                 'links' => [],
@@ -889,7 +985,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'popup',
                 'name' => __('WooCommerce Popup', 'polski'),
                 'description' => __('Lightweight promotional or lead popup with frequency, delay, and display location control.', 'polski'),
-                'group' => __('Merchandising', 'polski'),
+                'group' => 'Merchandising',
                 'enabled' => false,
                 'icon' => 'dashicons-megaphone',
                 'links' => [],
@@ -920,7 +1016,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'gpsr',
                 'name' => __('GPSR - Product safety', 'polski'),
                 'description' => __('GPSR product safety tools: manufacturer and importer data, responsible person, product identifiers, safety warnings, instructions, and CSV bulk import or export.', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => true,
                 'icon' => 'dashicons-shield-alt',
                 'links' => [],
@@ -933,7 +1029,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'verified_review',
                 'name' => __('Verified purchase badge', 'polski'),
                 'description' => __('Badge shown on reviews from customers who actually purchased the product.', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => false,
                 'icon' => 'dashicons-star-filled',
                 'links' => [],
@@ -945,7 +1041,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'green_claims',
                 'name' => __('Anti-greenwashing', 'polski'),
                 'description' => __('Fields for products: ecological claim basis, certificate link, expiration date. Compliance with anti-greenwashing directive (September 2026).', 'polski'),
-                'group' => __('Product Information', 'polski'),
+                'group' => 'Product Information',
                 'enabled' => false,
                 'icon' => 'dashicons-palmtree',
                 'links' => [],
@@ -955,7 +1051,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'dsa_toolkit',
                 'name' => __('DSA Toolkit', 'polski'),
                 'description' => __('Digital Services Act tools: contact point settings, report form for illegal content or products, and an admin reports screen. Shortcode: [polski_dsa_report].', 'polski'),
-                'group' => __('Consumer rights', 'polski'),
+                'group' => 'Consumer rights',
                 'enabled' => false,
                 'icon' => 'dashicons-megaphone',
                 'links' => [],
@@ -971,7 +1067,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'ksef_ready',
                 'name' => __('KSeF readiness', 'polski'),
                 'description' => __('Automatic detection of orders that may require KSeF invoicing based on NIP, plus integration hooks and an admin status indicator.', 'polski'),
-                'group' => __('Consumer rights', 'polski'),
+                'group' => 'Consumer rights',
                 'enabled' => false,
                 'icon' => 'dashicons-media-spreadsheet',
                 'links' => [],
@@ -983,7 +1079,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'security_incidents',
                 'name' => __('Security incidents', 'polski'),
                 'description' => __('CRA-oriented incident log for vulnerabilities, breaches, third-party failures, and operational follow-up. Includes status tracking and CSV export.', 'polski'),
-                'group' => __('Consumer rights', 'polski'),
+                'group' => 'Consumer rights',
                 'enabled' => true,
                 'icon' => 'dashicons-shield',
                 'links' => [
@@ -998,7 +1094,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'store_health',
                 'name' => __('Store health monitor', 'polski'),
                 'description' => __('Continuous, passive monitoring of front-end fatal errors, the checkout failure rate, and sales anomalies ("traffic but no orders"). Sends email or webhook alerts. Checks run every 5 minutes and never place synthetic orders.', 'polski'),
-                'group' => __('Consumer rights', 'polski'),
+                'group' => 'Consumer rights',
                 'enabled' => false,
                 'icon' => 'dashicons-heart',
                 'links' => [
@@ -1017,7 +1113,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'ai_bridge',
                 'name' => __('AI Bridge', 'polski'),
                 'description' => __('Exposes read-only commerce data (price history, product safety data, store health, configured-page checks, product facts) to AI assistants and the Site Editor via the WordPress Abilities API. Off by default.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-rest-api',
                 'links' => [],
@@ -1029,7 +1125,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'schema_org',
                 'name' => __('Structured Data (Schema.org)', 'polski'),
                 'description' => __('Automatic injection of advanced JSON-LD tags, supporting product indexing by Google with plugin-specific data preservation.', 'polski'),
-                'group' => __('SEO & Optimization', 'polski'),
+                'group' => 'SEO & Optimization',
                 'enabled' => true,
                 'icon' => 'dashicons-search',
                 'links' => [],
@@ -1047,7 +1143,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'tracking_tags',
                 'name' => __('Tracking Tags', 'polski'),
                 'description' => __('Unified, consent-gated tag manager for marketing pixels and analytics tools. Enter your own tracking IDs; each tag fires only after the visitor grants the matching consent category. GA4 and GTM are handled by the GA4 DataLayer module.', 'polski'),
-                'group' => __('SEO & Optimization', 'polski'),
+                'group' => 'SEO & Optimization',
                 'enabled' => false,
                 'icon' => 'dashicons-chart-line',
                 'links' => [],
@@ -1091,7 +1187,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'safe_fonts',
                 'name' => __('Safe Fonts', 'polski'),
                 'description' => __('Reduce and gate external Google Fonts requests. Adds font-display and preconnect hints, and can defer the Google Fonts stylesheet until the visitor grants consent. Self-hosting font files is out of scope; this lowers and gates the external calls.', 'polski'),
-                'group' => __('SEO & Optimization', 'polski'),
+                'group' => 'SEO & Optimization',
                 'enabled' => false,
                 'icon' => 'dashicons-editor-textcolor',
                 'links' => [],
@@ -1111,7 +1207,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'custom_integrations',
                 'name' => __('Custom Integrations', 'polski'),
                 'description' => __('Add your own scripts or snippets to the page head or footer. Each snippet is assigned a consent category and runs only after the visitor grants it, via the Consent Manager.', 'polski'),
-                'group' => __('Advanced & Tools', 'polski'),
+                'group' => 'Advanced & Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-editor-code',
                 'links' => [],
@@ -1125,7 +1221,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'custom_triggers',
                 'name' => __('Custom Triggers', 'polski'),
                 'description' => __('Push your own dataLayer events on simple page conditions, such as visiting a URL or clicking an element. Integrates with the GA4 DataLayer module.', 'polski'),
-                'group' => __('Advanced & Tools', 'polski'),
+                'group' => 'Advanced & Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-randomize',
                 'links' => [],
@@ -1140,7 +1236,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'checkout_toolkit_integration',
                 'name' => __('Checkout and consent integration', 'polski'),
                 'description' => __('Detection of popular checkout field extensions, cookies, and product data to maintain compatibility of settings and messages.', 'polski'),
-                'group' => __('Integrations', 'polski'),
+                'group' => 'Integrations',
                 'enabled' => true,
                 'icon' => 'dashicons-admin-plugins',
                 'settings' => [
@@ -1156,7 +1252,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'site_audit',
                 'name' => __('Store Audit', 'polski'),
                 'description' => __('Automatic verification of the most common issues: missing legal pages, pre-selected checkboxes, company data, GDPR, Omnibus.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => true,
                 'icon' => 'dashicons-search',
                 'links' => [],
@@ -1168,7 +1264,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'plugin_data',
                 'name' => __('Plugin data on uninstall', 'polski'),
                 'description' => __('Choose whether Polski deletes its database tables, settings, and stored logs when the plugin is removed from WordPress.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => true,
                 'icon' => 'dashicons-trash',
                 'links' => [],
@@ -1180,7 +1276,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'cra_readiness',
                 'name' => __('CRA - Cyber Resilience', 'polski'),
                 'description' => __('Cyber Resilience Act: security.txt file (RFC 9116), security contact, vulnerability reporting policy.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-lock',
                 'links' => [],
@@ -1193,7 +1289,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'dpa_tracker',
                 'name' => __('DPA Registry (GDPR)', 'polski'),
                 'description' => __('Detection of third-party services processing customers\' personal data. Tracking the status of data processing agreements.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-clipboard',
                 'links' => [],
@@ -1203,7 +1299,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'minimum_order',
                 'name' => __('Minimum Order Value / Quantity', 'polski'),
                 'description' => __('Block checkout when cart does not meet minimum order value or minimum number of items. Displays a notice on cart and checkout pages.', 'polski'),
-                'group' => __('Checkout and Orders', 'polski'),
+                'group' => 'Checkout and Orders',
                 'enabled' => false,
                 'icon' => 'dashicons-lock',
                 'links' => [],
@@ -1219,7 +1315,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'review_requests',
                 'name' => __('Review Request Emails', 'polski'),
                 'description' => __('Automatically send review request emails to customers after order completion. Includes product images, review links, and opt-out.', 'polski'),
-                'group' => __('Email', 'polski'),
+                'group' => 'Email',
                 'enabled' => false,
                 'icon' => 'dashicons-star-filled',
                 'links' => [],
@@ -1234,7 +1330,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'from_price',
                 'name' => __('From Price for Variable Products', 'polski'),
                 'description' => __('Display "from {price}" instead of a price range for variable products. Cleaner presentation on archives and product pages.', 'polski'),
-                'group' => __('Prices and Omnibus', 'polski'),
+                'group' => 'Prices and Omnibus',
                 'enabled' => true,
                 'icon' => 'dashicons-tag',
                 'links' => [],
@@ -1249,7 +1345,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'auto_restore_stock',
                 'name' => __('Auto Restore Stock', 'polski'),
                 'description' => __('Automatically restore product stock when orders are cancelled, refunded or failed. Keeps inventory accurate without manual intervention.', 'polski'),
-                'group' => __('Stock & Cart', 'polski'),
+                'group' => 'Stock & Cart',
                 'enabled' => false,
                 'icon' => 'dashicons-update',
                 'links' => [],
@@ -1259,7 +1355,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'ajax_add_to_cart',
                 'name' => __('AJAX Add to Cart', 'polski'),
                 'description' => __('Add products to cart without page reload, including variable products on single product pages. Shows a toast notification on success.', 'polski'),
-                'group' => __('Stock & Cart', 'polski'),
+                'group' => 'Stock & Cart',
                 'enabled' => false,
                 'icon' => 'dashicons-cart',
                 'links' => [],
@@ -1271,7 +1367,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'datalayer',
                 'name' => __('GA4 DataLayer / GTM', 'polski'),
                 'description' => __('Google Analytics 4 ecommerce tracking via dataLayer. Tracks view_item, add_to_cart, begin_checkout, purchase events. Supports GTM container and gtag.js.', 'polski'),
-                'group' => __('Analytics', 'polski'),
+                'group' => 'Analytics',
                 'enabled' => false,
                 'icon' => 'dashicons-chart-bar',
                 'links' => [],
@@ -1285,7 +1381,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'stock_export',
                 'name' => __('Stock Export', 'polski'),
                 'description' => __('Export WooCommerce product stock data as CSV. Configurable fields, stock threshold filters, variation support. Available under Products > Stock Export.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-download',
                 'links' => [
@@ -1297,7 +1393,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'social_login',
                 'name' => __('Social Login', 'polski'),
                 'description' => __('Let customers register and login via Google or Facebook. Displays branded buttons on My Account, checkout, and WordPress login forms. Auto-creates WooCommerce customer accounts.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-share',
                 'links' => [],
@@ -1315,7 +1411,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'product_authors',
                 'name' => __('Product Authors', 'polski'),
                 'description' => __('Custom taxonomy for product authors/creators. Adds author names on product pages and archives with Schema.org Person markup. Ideal for bookstores and publishers.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-admin-users',
                 'links' => [],
@@ -1325,7 +1421,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'expert_reviews',
                 'name' => __('Expert Reviews', 'polski'),
                 'description' => __('Custom post type for editorial product reviews. Link expert reviews to products with ratings (1-10), verdicts, and Schema.org markup for SEO.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-star-filled',
                 'links' => [
@@ -1337,7 +1433,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'social_proof',
                 'name' => __('Social Proof Notifications', 'polski'),
                 'description' => __('Floating purchase notifications showing recent orders ("Jan from Warszawa just bought..."). Proven to increase conversions by 10-15%. Privacy-aware, AJAX-loaded, configurable position and timing.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-megaphone',
                 'links' => [],
@@ -1353,7 +1449,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'product_qa',
                 'name' => __('Product Q&A', 'polski'),
                 'description' => __('Amazon-style questions and answers on product pages. Customers ask, anyone answers. Admin email notifications, answer voting, Schema.org QAPage markup for SEO.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-format-chat',
                 'links' => [],
@@ -1363,7 +1459,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'trust_badges',
                 'name' => __('Trust Badges', 'polski'),
                 'description' => __('Configurable trust signals on product, cart, and checkout pages: secure payment, fast delivery, returns, quality guarantee. Pure CSS + inline SVG for zero performance impact.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-shield',
                 'links' => [],
@@ -1377,7 +1473,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'live_cart',
                 'name' => __('Live Cart Sidebar', 'polski'),
                 'description' => __('Slide-in cart drawer that opens when a product is added to cart. Shows cart items, subtotal, free shipping progress bar, and quick checkout link. No page reload needed.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-cart',
                 'links' => [],
@@ -1394,7 +1490,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'price_history_chart',
                 'name' => __('Price History Chart', 'polski'),
                 'description' => __('Visual SVG sparkline showing price trends over 30/90/180 days on product pages. Uses Omnibus price data. Shows lowest/highest prices. Increases trust and Omnibus transparency.', 'polski'),
-                'group' => __('Prices and Omnibus', 'polski'),
+                'group' => 'Prices and Omnibus',
                 'enabled' => false,
                 'icon' => 'dashicons-chart-area',
                 'links' => [],
@@ -1408,7 +1504,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'order_export',
                 'name' => __('Order Export', 'polski'),
                 'description' => __('Export WooCommerce orders to CSV with configurable fields, date range and status filters. 30+ exportable fields including products, customer data, and coupons.', 'polski'),
-                'group' => __('Tools', 'polski'),
+                'group' => 'Tools',
                 'enabled' => false,
                 'icon' => 'dashicons-media-spreadsheet',
                 'links' => [
@@ -1420,7 +1516,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'faq',
                 'name' => __('FAQ', 'polski'),
                 'description' => __('FAQ custom post type with categories and accordion shortcode [polski_faq]. Includes Schema.org FAQPage structured data for SEO rich snippets.', 'polski'),
-                'group' => __('Storefront', 'polski'),
+                'group' => 'Storefront',
                 'enabled' => false,
                 'icon' => 'dashicons-editor-help',
                 'links' => [
@@ -1432,7 +1528,7 @@ final class ModulesPage implements HasHooks
                 'id' => 'custom_checkout_fields',
                 'name' => __('Custom Checkout Fields', 'polski'),
                 'description' => __('Add, modify and reorder checkout fields. Supports text, textarea, select, checkbox, radio, number, email, date and phone types. Fields appear in admin, emails and My Account.', 'polski'),
-                'group' => __('Checkout', 'polski'),
+                'group' => 'Checkout',
                 'enabled' => false,
                 'icon' => 'dashicons-forms',
                 'links' => [
@@ -1509,7 +1605,26 @@ final class ModulesPage implements HasHooks
         foreach ($this->getBucketedModules() as $bucketKey => $bucket) {
             echo '<tr class="polski-modules-group-header"><th colspan="4">' . esc_html($bucket['label']) . '</th></tr>';
 
-            foreach ($bucket['modules'] as $module) {
+            // Sub-group within a bucket by the module's own (finer) group label, so a
+            // broad bucket like "Advanced & Tools" reads as clear sections (AI,
+            // Tracking & Scripts, Data Export, Audit & Security, ...). Stable sort
+            // (PHP 8.0+) keeps same-group modules contiguous.
+            $modules = $bucket['modules'];
+            usort($modules, static fn (array $a, array $b): int => strcasecmp(
+                (string) ($a['group'] ?? ''),
+                (string) ($b['group'] ?? ''),
+            ));
+
+            $lastSub = null;
+            foreach ($modules as $module) {
+                $sub = (string) ($module['group'] ?? '');
+                $subLabel = $sub !== '' ? $this->getGroupDisplayLabel($sub) : '';
+                // Skip when the sub-group label is empty, duplicates the previous one
+                // (e.g. casing variants), or just repeats the bucket heading.
+                if ($subLabel !== '' && $subLabel !== $bucket['label'] && $subLabel !== $lastSub) {
+                    echo '<tr class="polski-modules-subgroup-header"><td colspan="4">' . esc_html($subLabel) . '</td></tr>';
+                }
+                $lastSub = $subLabel;
                 $this->renderModuleRow($module, $bucketKey);
             }
         }
@@ -1579,11 +1694,22 @@ final class ModulesPage implements HasHooks
         if (! empty($module['links'])) {
             echo '<span class="polski-modules-links">';
             foreach ($module['links'] as $link) {
-                printf(
-                    ' &middot; <a href="%s" target="_blank" rel="noopener">%s &rarr;</a>',
-                    esc_url($link['url']),
-                    esc_html($link['label']),
-                );
+                if ($enabled) {
+                    printf(
+                        ' &middot; <a href="%s" target="_blank" rel="noopener">%s &rarr;</a>',
+                        esc_url($link['url']),
+                        esc_html($link['label']),
+                    );
+                } else {
+                    // Module is off: its pages (e.g. a custom post type screen) are not
+                    // registered yet, so show the action muted with a hint instead of a
+                    // link that would 404.
+                    printf(
+                        ' &middot; <span class="polski-modules-link-disabled" title="%s">%s</span>',
+                        esc_attr__('Enable this module to use this.', 'polski'),
+                        esc_html($link['label']),
+                    );
+                }
             }
             echo '</span>';
         }
@@ -1596,7 +1722,7 @@ final class ModulesPage implements HasHooks
         if ($hasSettings) {
             $bucket = $bucketKey !== '' ? $bucketKey : $this->getBucketKeyForModule($module);
             $settingsUrl = admin_url(
-                'admin.php?page=polski-group-' . $bucket . '#polski-module-' . $id
+                'admin.php?page=polski-settings&bucket=' . $bucket . '#polski-module-' . $id
             );
             printf(
                 '<a href="%s" class="button-link polski-modules-edit" aria-label="%s" title="%s"><span class="dashicons dashicons-edit" aria-hidden="true"></span></a>',
@@ -2301,6 +2427,56 @@ JS;
                 return __('Advanced & Tools', 'polski');
             default:
                 return __('Other', 'polski');
+        }
+    }
+
+    /**
+     * Translate a module's (English, locale-stable) group label for display as a
+     * sub-group header. Kept as explicit __() calls so the strings stay in the POT
+     * even though the module definitions store the stable English key.
+     */
+    private function getGroupDisplayLabel(string $group): string
+    {
+        switch ($group) {
+            case 'Prices and Display':
+                return __('Prices and Display', 'polski');
+            case 'Prices and Omnibus':
+                return __('Prices and Omnibus', 'polski');
+            case 'Checkout and Orders':
+                return __('Checkout and Orders', 'polski');
+            case 'Checkout':
+                return __('Checkout', 'polski');
+            case 'Email':
+                return __('Email', 'polski');
+            case 'Stock & Cart':
+                return __('Stock & Cart', 'polski');
+            case 'Merchandising':
+                return __('Merchandising', 'polski');
+            case 'Storefront':
+                return __('Storefront', 'polski');
+            case 'Product Information':
+                return __('Product Information', 'polski');
+            case 'Customer Account':
+                return __('Customer Account', 'polski');
+            case 'Sales and B2B':
+                return __('Sales and B2B', 'polski');
+            case 'Consumer Rights':
+            case 'Consumer rights':
+                return __('Consumer Rights', 'polski');
+            case 'Legal & Compliance':
+                return __('Legal & Compliance', 'polski');
+            case 'Tools':
+                return __('Tools', 'polski');
+            case 'Analytics':
+                return __('Analytics', 'polski');
+            case 'SEO & Optimization':
+                return __('SEO & Optimization', 'polski');
+            case 'Integrations':
+                return __('Integrations', 'polski');
+            case 'Advanced & Tools':
+                return __('Advanced & Tools', 'polski');
+            default:
+                return $group;
         }
     }
 
