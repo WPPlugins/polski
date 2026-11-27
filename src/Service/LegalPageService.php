@@ -18,6 +18,16 @@ final class LegalPageService
      */
     public function createDefaultPages(): void
     {
+        // The single write choke point, so guarding here covers the setup
+        // wizard and every other caller. Deliberately NOT guarding the read
+        // methods: getPageId, getPageUrl, getPageContent and
+        // getConfigurationStatus feed llms.txt, the page compliance report, the
+        // abilities API and the email attachments, all of which must keep
+        // working for pages a merchant already has.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('legal_pages')) {
+            return;
+        }
+
         foreach (LegalPageType::cases() as $type) {
             $this->ensurePageExists($type);
         }
@@ -41,7 +51,9 @@ final class LegalPageService
     {
         $existingId = (int) get_option($type->optionKey(), 0);
 
-        if ($existingId > 0 && get_post_status($existingId) === 'publish') {
+        // Reuse the page the shop already has, draft included: creating another
+        // one on every click orphaned the merchant's edits on the earlier draft.
+        if ($existingId > 0 && in_array(get_post_status($existingId), ['publish', 'draft', 'pending', 'private', 'future'], true)) {
             return $existingId;
         }
 
@@ -99,7 +111,9 @@ final class LegalPageService
 
         $post = get_post($pageId);
 
-        if (! $post instanceof \WP_Post) {
+        // Only what the shop has published: a draft or protected page is not
+        // the merchant's terms yet and must not reach customers by email.
+        if (! $post instanceof \WP_Post || $post->post_status !== 'publish' || $post->post_password !== '') {
             return '';
         }
 

@@ -54,6 +54,10 @@ final class ProductInfoService
      */
     public function getManufacturerHtml(\WC_Product $product): string
     {
+        if (! ModulesPage::isModuleEnabled('manufacturer')) {
+            return '';
+        }
+
         $name = $this->getManufacturer($product);
 
         if ($name === '') {
@@ -167,6 +171,12 @@ final class ProductInfoService
      */
     public function getGPSRResponsible(\WC_Product $product): string
     {
+        // Every caller (product page, quick view, Store API, AI feed) routes
+        // through here, so the module switch is honoured in one place.
+        if (! ModulesPage::isModuleEnabled('gpsr')) {
+            return '';
+        }
+
         return (string) $product->get_meta('_polski_gpsr_responsible', true);
     }
 
@@ -188,7 +198,7 @@ final class ProductInfoService
         if ($gpsr !== '') {
             array_unshift($parts, sprintf(
                 '<div class="polski-gpsr"><span class="polski-gpsr__label">%s:</span> %s</div>',
-                esc_html__('Osoba odpowiedzialna (GPSR)', 'polski'),
+                esc_html__('Responsible person (GPSR)', 'polski'),
                 esc_html($gpsr),
             ));
         }
@@ -222,6 +232,10 @@ final class ProductInfoService
      */
     public function getSafetyDocumentsHtml(\WC_Product $product): string
     {
+        if (! ModulesPage::isModuleEnabled('gpsr')) {
+            return '';
+        }
+
         $docIds = $this->getSafetyDocuments($product);
 
         if (empty($docIds)) {
@@ -274,6 +288,10 @@ final class ProductInfoService
      */
     public function getPowerSupplyHtml(\WC_Product $product): string
     {
+        if (! ModulesPage::isModuleEnabled('power_supply')) {
+            return '';
+        }
+
         $info = $this->getPowerSupply($product);
 
         if ($info === '') {
@@ -283,7 +301,7 @@ final class ProductInfoService
         return sprintf(
             '<div class="polski-power-supply"><span class="polski-power-supply__label">%s:</span> <span>%s</span></div>',
             esc_html__('Power Supply', 'polski'),
-            esc_html($info),
+            nl2br(esc_html($info)),
         );
     }
 
@@ -300,6 +318,10 @@ final class ProductInfoService
      */
     public function getDefectDescriptionHtml(\WC_Product $product): string
     {
+        if (! ModulesPage::isModuleEnabled('gpsr')) {
+            return '';
+        }
+
         $desc = $this->getDefectDescription($product);
 
         if ($desc === '') {
@@ -311,6 +333,67 @@ final class ProductInfoService
             esc_html__('Defect Description', 'polski'),
             esc_html($desc),
         );
+    }
+
+    /**
+     * Environmental claim substantiation (anti-greenwashing directive).
+     *
+     * The module collected three fields and rendered none of them, so the
+     * substantiation a shop had entered was never shown to the shopper it is
+     * meant for. An expired certificate is labelled rather than hidden: a dead
+     * certificate presented as current proof is the exact failure the directive
+     * is about.
+     */
+    public function getGreenClaimHtml(\WC_Product $product): string
+    {
+        if (! ModulesPage::isModuleEnabled('green_claims')) {
+            return '';
+        }
+
+        $basis = (string) $product->get_meta('_polski_green_claim_basis', true);
+        $certUrl = (string) $product->get_meta('_polski_green_claim_cert_url', true);
+        $expiry = (string) $product->get_meta('_polski_green_claim_expiry', true);
+
+        $parts = [];
+
+        if (trim($basis) !== '') {
+            $parts[] = sprintf(
+                '<div class="polski-green-claim__basis"><span class="polski-green-claim__label">%s:</span> <span>%s</span></div>',
+                esc_html__('Basis for the environmental claim', 'polski'),
+                nl2br(esc_html($basis)),
+            );
+        }
+
+        $expired = $expiry !== '' && $expiry < current_time('Y-m-d');
+
+        if ($certUrl !== '' && filter_var($certUrl, FILTER_VALIDATE_URL) !== false) {
+            $parts[] = sprintf(
+                '<div class="polski-green-claim__cert"><a href="%s" rel="nofollow noopener" target="_blank">%s</a>%s</div>',
+                esc_url($certUrl),
+                esc_html__('Certificate', 'polski'),
+                $expired
+                    ? ' <span class="polski-green-claim__expired">' . sprintf(
+                        /* translators: %s: certificate expiry date */
+                        esc_html__('(expired %s)', 'polski'),
+                        esc_html($expiry),
+                    ) . '</span>'
+                    : '',
+            );
+        }
+
+        if (! $expired && $expiry !== '') {
+            $parts[] = sprintf(
+                '<div class="polski-green-claim__expiry"><span class="polski-green-claim__label">%s:</span> <span>%s</span></div>',
+                esc_html__('Certificate valid until', 'polski'),
+                esc_html($expiry),
+            );
+        }
+
+        if ($parts === []) {
+            return '';
+        }
+
+        return '<div class="polski-green-claim">' . implode('', $parts) . '</div>';
     }
 
     /**

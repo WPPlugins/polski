@@ -22,7 +22,6 @@ use Polski\Hook\CartHooks;
 use Polski\Hook\CheckoutHooks;
 use Polski\Hook\OrderHooks;
 use Polski\Hook\LoopHooks;
-use Polski\Integration\IntegrationManager;
 use Polski\Email\WithdrawalConfirmationEmail;
 use Polski\Rest\SearchController;
 use Polski\Rest\CheckboxController;
@@ -90,6 +89,7 @@ use Polski\Service\CheckboxService;
 use Polski\Service\WithdrawalService;
 use Polski\Service\LegalPageService;
 use Polski\Service\DoubleOptInService;
+use Polski\Service\ConsumerInformationService;
 use Polski\Service\ProductInfoService;
 use Polski\Service\FoodService;
 use Polski\Service\DisputeResolutionService;
@@ -180,6 +180,7 @@ return static function (Container $c): void {
     ));
     $c->singleton(DisputeResolutionService::class, static fn () => new DisputeResolutionService());
     $c->singleton(ProductInfoService::class, static fn () => new ProductInfoService());
+    $c->singleton(ConsumerInformationService::class, static fn () => new ConsumerInformationService());
     $c->singleton(FoodService::class, static fn () => new FoodService());
     $c->singleton(DoubleOptInService::class, static fn () => new DoubleOptInService());
     $c->singleton(\Polski\Service\OssObserverService::class, static fn () => new \Polski\Service\OssObserverService());
@@ -271,9 +272,12 @@ return static function (Container $c): void {
         $c->get(\Polski\Repository\WithdrawalItemsRepository::class),
     ));
     $c->singleton(\Polski\Service\WithdrawalOrderStatusService::class, static fn () => new \Polski\Service\WithdrawalOrderStatusService());
+    $c->singleton(\Polski\Service\DepositService::class, static fn () => new \Polski\Service\DepositService());
+    $c->singleton(\Polski\Service\ViesService::class, static fn () => new \Polski\Service\ViesService());
+    $c->singleton(\Polski\Service\VatMarginService::class, static fn () => new \Polski\Service\VatMarginService());
+    $c->singleton(\Polski\Service\SplitPaymentService::class, static fn () => new \Polski\Service\SplitPaymentService());
     $c->singleton(\Polski\Service\GuestWithdrawalService::class, static fn () => new \Polski\Service\GuestWithdrawalService(
         $c->get(WithdrawalService::class),
-        $c->get(WithdrawalRepository::class),
         $c->get(TemplateLoader::class),
     ));
     $c->singleton(\Polski\Service\AnnexGeneratorService::class, static fn () => new \Polski\Service\AnnexGeneratorService());
@@ -289,7 +293,6 @@ return static function (Container $c): void {
     $c->singleton(\Polski\Service\WithdrawalErrorTelemetry::class, static fn () => new \Polski\Service\WithdrawalErrorTelemetry());
     $c->singleton(\Polski\Rest\GuestWithdrawalController::class, static fn () => new \Polski\Rest\GuestWithdrawalController(
         $c->get(\Polski\Service\GuestWithdrawalService::class),
-        $c->get(WithdrawalRepository::class),
     ));
     $c->singleton(\Polski\Service\WithdrawalSiteHealthService::class, static fn () => new \Polski\Service\WithdrawalSiteHealthService());
     $c->singleton(\Polski\Admin\WithdrawalOrderMetaBox::class, static fn () => new \Polski\Admin\WithdrawalOrderMetaBox(
@@ -360,12 +363,10 @@ return static function (Container $c): void {
     $c->singleton(\Polski\Service\CRAReadinessService::class, static fn () => new \Polski\Service\CRAReadinessService());
     $c->singleton(\Polski\Service\DPATrackerService::class, static fn () => new \Polski\Service\DPATrackerService());
     $c->singleton(\Polski\Service\NipLookupService::class, static fn () => new \Polski\Service\NipLookupService());
+    $c->singleton(\Polski\Service\InPostShippingService::class, static fn () => new \Polski\Service\InPostShippingService());
 
     // Shopmarks.
     $c->singleton(ShopmarkManager::class, static fn () => new ShopmarkManager());
-
-    // Integration manager.
-    $c->singleton(IntegrationManager::class, static fn () => new IntegrationManager());
 
     // Store API / Block checkout.
     $c->singleton(\Polski\Block\StoreApi\ProductDataExtension::class, static fn () => new \Polski\Block\StoreApi\ProductDataExtension(
@@ -374,19 +375,16 @@ return static function (Container $c): void {
         $c->get(DeliveryTimeService::class),
         $c->get(ProductInfoService::class),
     ));
-    $c->singleton(\Polski\Block\StoreApi\CheckoutValidation::class, static fn () => new \Polski\Block\StoreApi\CheckoutValidation(
-        $c->get(CheckboxService::class),
-        $c->get(ConsentLogRepository::class),
-    ));
     $c->singleton(\Polski\Block\ModuleBlocks::class, static fn () => new \Polski\Block\ModuleBlocks(
         $c->get(SearchService::class),
         $c->get(FilterService::class),
         $c->get(ProductSliderService::class),
     ));
+    $c->singleton(\Polski\Block\LegalPageBlocks::class, static fn () => new \Polski\Block\LegalPageBlocks());
+    $c->singleton(\Polski\Block\ProductDataBlocks::class, static fn () => new \Polski\Block\ProductDataBlocks());
 
     // Compatibility.
     $c->singleton(\Polski\Compatibility\ElementorCompat::class, static fn () => new \Polski\Compatibility\ElementorCompat());
-    $c->singleton(\Polski\Compatibility\DynamicPricingCompat::class, static fn () => new \Polski\Compatibility\DynamicPricingCompat());
     $c->singleton(\Polski\Compatibility\CartFlowsCompat::class, static fn () => new \Polski\Compatibility\CartFlowsCompat());
     $c->singleton(\Polski\Compatibility\GoogleCompat::class, static fn () => new \Polski\Compatibility\GoogleCompat());
 
@@ -452,6 +450,20 @@ return static function (Container $c): void {
         $c->get(SearchService::class),
     ));
 
+    // VAT invoices.
+    $c->singleton(\Polski\Invoice\InvoiceRepository::class, static fn (): \Polski\Invoice\InvoiceRepository => new \Polski\Invoice\InvoiceRepository());
+
+    $c->singleton(\Polski\Invoice\InvoiceDataBuilder::class, static fn (): \Polski\Invoice\InvoiceDataBuilder => new \Polski\Invoice\InvoiceDataBuilder());
+
+    $c->singleton(\Polski\Invoice\InvoiceService::class, static fn (): \Polski\Invoice\InvoiceService => new \Polski\Invoice\InvoiceService(
+        $c->get(\Polski\Invoice\InvoiceRepository::class),
+        $c->get(\Polski\Invoice\InvoiceDataBuilder::class),
+    ));
+
+    $c->singleton(\Polski\Invoice\InvoiceHooks::class, static fn (): \Polski\Invoice\InvoiceHooks => new \Polski\Invoice\InvoiceHooks(
+        $c->get(\Polski\Invoice\InvoiceService::class),
+    ));
+
     // Shortcodes.
     $c->singleton(ShortcodeManager::class, static fn () => new ShortcodeManager());
 
@@ -462,8 +474,27 @@ return static function (Container $c): void {
 
     $c->singleton(\Polski\Admin\BrandAssets::class, static fn () => new \Polski\Admin\BrandAssets());
 
+    $c->singleton(\Polski\Service\MerchantPolicySchema::class, static fn () => new \Polski\Service\MerchantPolicySchema(
+        $c->get(DeliveryTimeService::class),
+    ));
+    $c->singleton(\Polski\Service\ProductGroupSchema::class, static fn () => new \Polski\Service\ProductGroupSchema());
     $c->singleton(\Polski\Hook\StructuredDataHooks::class, static fn () => new \Polski\Hook\StructuredDataHooks(
         $c->get(OmnibusService::class),
+        $c->get(\Polski\Service\MerchantPolicySchema::class),
+        $c->get(\Polski\Service\ProductGroupSchema::class),
+    ));
+
+    // LocalBusiness and the organization-level return policy.
+    $c->singleton(\Polski\Service\LocalBusinessSchema::class, static fn () => new \Polski\Service\LocalBusinessSchema());
+    $c->singleton(\Polski\Hook\LocalBusinessHooks::class, static fn () => new \Polski\Hook\LocalBusinessHooks(
+        $c->get(\Polski\Service\LocalBusinessSchema::class),
+        $c->get(\Polski\Service\MerchantPolicySchema::class),
+    ));
+
+    // "Delivery by <date>" under the product price.
+    $c->singleton(\Polski\Service\DeliveryEstimateService::class, static fn () => new \Polski\Service\DeliveryEstimateService());
+    $c->singleton(\Polski\Hook\DeliveryEstimateHooks::class, static fn () => new \Polski\Hook\DeliveryEstimateHooks(
+        $c->get(\Polski\Service\DeliveryEstimateService::class),
     ));
 
     $c->singleton(ProductHooks::class, static fn () => new ProductHooks(
@@ -471,8 +502,10 @@ return static function (Container $c): void {
         $c->get(DeliveryTimeService::class),
         $c->get(ProductInfoService::class),
         $c->get(FoodService::class),
+        $c->get(ConsumerInformationService::class),
         $c->get(ShopmarkManager::class),
         $c->get(TemplateLoader::class),
+        new \Polski\Service\EnergyLabelService(),
     ));
 
     $c->singleton(CheckoutHooks::class, static fn () => new CheckoutHooks(
@@ -489,7 +522,9 @@ return static function (Container $c): void {
         $c->get(TemplateLoader::class),
     ));
 
-    $c->singleton(CartHooks::class, static fn () => new CartHooks());
+    $c->singleton(CartHooks::class, static fn () => new CartHooks($c->get(OmnibusService::class)));
+    $c->singleton(\Polski\Hook\AddressFormFieldDedupe::class, static fn () => new \Polski\Hook\AddressFormFieldDedupe());
+    $c->singleton(\Polski\Service\ProductMarkingsService::class, static fn () => new \Polski\Service\ProductMarkingsService());
 
     $c->singleton(OrderHooks::class, static fn () => new OrderHooks());
 
@@ -527,6 +562,28 @@ return static function (Container $c): void {
     $c->singleton(DSAProductReportService::class, static fn () => new DSAProductReportService(
         $c->get(\Polski\Service\DSAService::class),
         $c->get(TemplateLoader::class),
+    ));
+    // KSeF 2.0. The client is built per job from the stored certificate, so a
+    // credential change takes effect without a request-scoped singleton going stale.
+    $c->singleton(\Polski\KSeF\Repository\InvoiceRepository::class, static function () {
+        global $wpdb;
+        return new \Polski\KSeF\Repository\InvoiceRepository($wpdb);
+    });
+    $c->singleton(\Polski\KSeF\KSeFSyncService::class, static fn () => new \Polski\KSeF\KSeFSyncService(
+        $c->get(\Polski\KSeF\Repository\InvoiceRepository::class),
+        new \Polski\KSeF\V2\FaMapper(),
+        new \Polski\KSeF\V2\FaValidator(),
+        static fn (string $nip): ?\Polski\KSeF\V2\ApiClient => \Polski\KSeF\V2\ApiClient::fromSettings($nip),
+    ));
+    $c->singleton(\Polski\KSeF\KSeFSettingsPage::class, static fn () => new \Polski\KSeF\KSeFSettingsPage($c->get(\Polski\KSeF\KSeFSyncService::class)));
+    $c->singleton(\Polski\KSeF\KSeFSiteHealth::class, static fn () => new \Polski\KSeF\KSeFSiteHealth());
+    $c->singleton(\Polski\KSeF\Admin\KSeFOrderBox::class, static fn () => new \Polski\KSeF\Admin\KSeFOrderBox(
+        $c->get(\Polski\KSeF\KSeFSyncService::class),
+        $c->get(\Polski\KSeF\Repository\InvoiceRepository::class),
+    ));
+    $c->singleton(\Polski\KSeF\Admin\KSeFOrderColumn::class, static fn () => new \Polski\KSeF\Admin\KSeFOrderColumn(
+        $c->get(\Polski\KSeF\Repository\InvoiceRepository::class),
+        $c->get(\Polski\Service\KSeFReadyService::class),
     ));
     $c->singleton(DSAProductReportHooks::class, static fn () => new DSAProductReportHooks(
         $c->get(DSAProductReportService::class),

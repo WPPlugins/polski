@@ -24,7 +24,18 @@ final class B2BCheckoutHooks implements HasHooks
     public function registerHooks(): void
     {
         // Modern WC 8.6+ unified field API (Block + classic in one go).
-        add_action('woocommerce_init', [$this->service, 'registerAdditionalCheckoutFields']);
+        // `woocommerce_init` has already fired by the time Polski boots on
+        // `init` priority 0, so hooking it is dead code. See NipLookupService.
+        if (did_action('woocommerce_init')) {
+            $this->service->registerAdditionalCheckoutFields();
+        } else {
+            add_action('woocommerce_init', [$this->service, 'registerAdditionalCheckoutFields']);
+        }
+        // Contact fields are listed in registration order: after the marketing
+        // box CheckoutHooks may put there (init 21), before the NIP (init 23).
+        add_action('init', [$this->service, 'registerBuyerTypeFields'], 22);
+        add_filter('woocommerce_get_default_value_for_' . B2BCheckoutService::BUYER_TYPE_FIELD, [$this->service, 'defaultBuyerType']);
+        add_action('woocommerce_store_api_checkout_order_processed', [$this->service, 'applyBuyerTypeToOrder'], 20);
         add_action(
             'woocommerce_set_additional_field_value',
             [$this->service, 'mirrorAdditionalFieldToLegacyMeta'],
@@ -39,6 +50,10 @@ final class B2BCheckoutHooks implements HasHooks
         add_action('woocommerce_checkout_create_order', [$this->service, 'saveToOrder'], 10, 2);
 
         add_filter('woocommerce_admin_billing_fields', [$this->service, 'addAdminBillingFields']);
+        add_action(
+            'woocommerce_admin_order_data_after_billing_address',
+            [$this->service, 'renderCompanyFlagInAdmin'],
+        );
         add_action('wp_enqueue_scripts', [$this, 'enqueueToggleScript']);
     }
 

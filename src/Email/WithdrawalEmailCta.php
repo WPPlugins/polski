@@ -36,6 +36,15 @@ final class WithdrawalEmailCta implements HasHooks
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a service that belongs
+        // to one module has to refuse to register its own hooks. Without this
+        // the withdrawal CTA kept appearing in customer order emails, the
+        // order-edit meta box kept rendering and the custom order statuses
+        // stayed registered, all with the module switched off.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         // Fires inside every WC email after the order item table; we filter
         // to customer-facing IDs in the callback so admin-new-order is not
         // polluted with a customer-facing CTA.
@@ -64,7 +73,7 @@ final class WithdrawalEmailCta implements HasHooks
 
         $headline = __('Right of withdrawal', 'polski');
         $cta = __('Withdraw from this contract here', 'polski');
-        $intro = __('You have 14 days from delivery to exercise the right of withdrawal (EU Directive 2011/83/EU, as amended by 2023/2673, Article 11a).', 'polski');
+        $intro = __('You can withdraw from this contract online until 14 days from the date the order was completed (right of withdrawal, Directive 2011/83/EU art. 9).', 'polski');
 
         if ($plainText) {
             echo "\n" . esc_html($headline) . "\n";

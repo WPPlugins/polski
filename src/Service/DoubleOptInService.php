@@ -16,6 +16,11 @@ use Polski\Contract\HasHooks;
  */
 final class DoubleOptInService implements Bootable, HasHooks
 {
+    /**
+     * How many unactivated accounts the cleanup cron loads per query.
+     */
+    private const CLEANUP_BATCH_SIZE = 200;
+
     private bool $enabled = false;
     private int $cleanupDays = 7;
     /**
@@ -27,7 +32,11 @@ final class DoubleOptInService implements Bootable, HasHooks
     {
         $settings = get_option('polski_doi', []);
         $this->settings = is_array($settings) ? $settings : [];
-        $this->enabled = (bool) ($this->settings['enabled'] ?? false);
+        // The Modules toggle is the only switch: nothing in the admin writes
+        // polski_doi['enabled'], so requiring it left the toggle dead on every
+        // store that never had the old setting. Migration_2_7_0 already turned
+        // the module on wherever that setting was true.
+        $this->enabled = \Polski\Admin\ModulesPage::isModuleEnabled('double_opt_in');
         $this->cleanupDays = (int) ($this->settings['cleanup_days'] ?? 7);
     }
 
@@ -39,6 +48,9 @@ final class DoubleOptInService implements Bootable, HasHooks
 
         // On registration, set user as unactivated and send email.
         add_action('woocommerce_created_customer', [$this, 'onCustomerCreated'], 10, 3);
+
+        // My Account registration logs the new customer straight in unless told not to.
+        add_filter('woocommerce_registration_auth_new_customer', [$this, 'deferLoginUntilActivated'], 10, 2);
 
         // Block login for unactivated accounts.
         add_filter('wp_authenticate_user', [$this, 'blockUnactivatedLogin'], 10, 2);
@@ -83,6 +95,23 @@ final class DoubleOptInService implements Bootable, HasHooks
     }
 
     /**
+     * Keep a fresh My Account registrant logged out until the activation link is used.
+     *
+     * @param mixed $auth
+     * @param mixed $customerId
+     */
+    public function deferLoginUntilActivated($auth, $customerId): bool
+    {
+        if (get_user_meta((int) $customerId, '_polski_doi_activated', true) !== 'no') {
+            return (bool) $auth;
+        }
+
+        wc_add_notice($this->text('login_blocked_text', __('Your account is awaiting activation! Please check your email and click the activation link.', 'polski')), 'notice');
+
+        return false;
+    }
+
+    /**
      * Block login for unactivated accounts.
      */
     public function blockUnactivatedLogin(\WP_User|\WP_Error $user, string $password): \WP_User|\WP_Error
@@ -96,7 +125,7 @@ final class DoubleOptInService implements Bootable, HasHooks
         if ($activated === 'no') {
             return new \WP_Error(
                 'polski_doi_not_activated',
-                (string) ($this->settings['login_blocked_text'] ?? __('Your account is awaiting activation! Please check your email and click the activation link.', 'polski')),
+                $this->text('login_blocked_text', __('Your account is awaiting activation! Please check your email and click the activation link.', 'polski')),
             );
         }
 
@@ -119,8 +148,10 @@ final class DoubleOptInService implements Bootable, HasHooks
 
         $storedToken = get_user_meta($userId, '_polski_doi_token', true);
 
-        if (! hash_equals((string) $storedToken, $token)) {
-            wc_add_notice((string) ($this->settings['invalid_link_text'] ?? __('Invalid activation link.', 'polski')), 'error');
+        // No stored token means nothing is pending: hash_equals('', '') would
+        // otherwise "activate" any user id sent with an empty token.
+        if (! is_string($storedToken) || $storedToken === '' || ! hash_equals($storedToken, $token)) {
+            wc_add_notice($this->text('invalid_link_text', __('Invalid activation link.', 'polski')), 'error');
             wp_safe_redirect(wc_get_page_permalink('myaccount'));
             exit;
         }
@@ -135,7 +166,7 @@ final class DoubleOptInService implements Bootable, HasHooks
          */
         do_action('polski/doi/confirmed', $userId);
 
-        wc_add_notice((string) ($this->settings['activation_success_text'] ?? __('Great! Your account is now activated. You can now log in.', 'polski')), 'success');
+        wc_add_notice($this->text('activation_success_text', __('Great! Your account is now activated. You can now log in.', 'polski')), 'success');
         wp_safe_redirect(wc_get_page_permalink('myaccount'));
         exit;
     }
@@ -147,32 +178,81 @@ final class DoubleOptInService implements Bootable, HasHooks
     {
         $cutoff = time() - ($this->cleanupDays * DAY_IN_SECONDS);
 
-        $users = get_users([
-            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Required for cleanup cron: find unactivated accounts older than cutoff.
-            'meta_query' => [
-                'relation' => 'AND',
-                [
-                    'key' => '_polski_doi_activated',
-                    'value' => 'no',
-                ],
-                [
-                    'key' => '_polski_doi_created',
-                    'value' => $cutoff,
-                    'compare' => '<',
-                    'type' => 'NUMERIC',
-                ],
-            ],
-            'fields' => 'ids',
-        ]);
+        /**
+         * Number of unactivated accounts examined per query.
+         *
+         * @param int $batchSize
+         */
+        $batchSize = (int) apply_filters('polski/doi/cleanup_batch_size', self::CLEANUP_BATCH_SIZE);
 
-        foreach ($users as $userId) {
-            // Only delete if user has no orders.
-            $orderCount = wc_get_customer_order_count((int) $userId);
-
-            if ($orderCount === 0) {
-                require_once ABSPATH . 'wp-admin/includes/user.php';
-                wp_delete_user((int) $userId);
-            }
+        if ($batchSize < 1) {
+            $batchSize = self::CLEANUP_BATCH_SIZE;
         }
+
+        // No offset and no page counter: both count positions in a result set
+        // that this loop is itself shrinking. Instead every account the batch
+        // does not remove is excluded from the next query, so each pass either
+        // deletes rows or excludes them, and the candidate set strictly shrinks.
+        // That also bounds the loop when wp_delete_user() refuses, which an
+        // offset that only advanced on the keep branch did not.
+        $keep = [];
+
+        // ponytail: one cron run still walks the whole backlog, just in slices.
+        // If a store ever has more stale accounts than a single cron run can
+        // chew through, move this loop to Action Scheduler and handle one batch
+        // per scheduled action.
+        do {
+            $users = get_users([
+                // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Required for cleanup cron: find unactivated accounts older than cutoff.
+                'meta_query' => [
+                    'relation' => 'AND',
+                    [
+                        'key' => '_polski_doi_activated',
+                        'value' => 'no',
+                    ],
+                    [
+                        'key' => '_polski_doi_created',
+                        'value' => $cutoff,
+                        'compare' => '<',
+                        'type' => 'NUMERIC',
+                    ],
+                ],
+                'fields' => 'ids',
+                'number' => $batchSize,
+                'exclude' => $keep,
+            ]);
+
+            $users = is_array($users) ? $users : [];
+
+            foreach ($users as $userId) {
+                // Only delete if user has no orders.
+                $orderCount = wc_get_customer_order_count((int) $userId);
+
+                if ($orderCount === 0) {
+                    if (! function_exists('wp_delete_user')) {
+                        require_once ABSPATH . 'wp-admin/includes/user.php';
+                    }
+
+                    if (wp_delete_user((int) $userId)) {
+                        continue;
+                    }
+                }
+
+                // Has orders, or the delete was refused. Either way this account
+                // is still in the result set, so the next query must skip it.
+                $keep[] = (int) $userId;
+            }
+        } while (count($users) === $batchSize);
+    }
+
+    /**
+     * A message text read when it is shown, not at boot: WPML and Polylang
+     * return the option in the visitor's language only once it is known.
+     */
+    private function text(string $key, string $default): string
+    {
+        $settings = get_option('polski_doi', []);
+
+        return is_array($settings) && isset($settings[$key]) && is_string($settings[$key]) ? $settings[$key] : $default;
     }
 }

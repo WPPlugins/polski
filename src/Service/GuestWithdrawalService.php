@@ -6,7 +6,6 @@ namespace Polski\Service;
 defined('ABSPATH') || exit;
 
 use Polski\Contract\HasHooks;
-use Polski\Repository\WithdrawalRepository;
 use Polski\Util\TemplateLoader;
 
 /**
@@ -32,13 +31,21 @@ final class GuestWithdrawalService implements HasHooks
 
     public function __construct(
         private readonly WithdrawalService $withdrawal,
-        private readonly WithdrawalRepository $repository,
         private readonly TemplateLoader $templateLoader,
     ) {
     }
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            // A page that still carries the shortcode must not print it raw.
+            add_shortcode('polski_withdrawal_lookup', '__return_empty_string');
+
+            return;
+        }
+
         add_action('init', [$this, 'maybeHandleLookupRequest']);
         add_shortcode('polski_withdrawal_lookup', [$this, 'renderLookupShortcode']);
     }
@@ -67,25 +74,25 @@ final class GuestWithdrawalService implements HasHooks
             : '';
 
         if ($orderNumber === '' && $email === '') {
-            $this->setNotice('error', __('Wpisz numer zamówienia (znajdziesz go w e-mailu potwierdzającym) i adres e-mail użyty przy zakupie.', 'polski'));
+            $this->setNotice('error', __('Enter the order number (it is in your confirmation email) and the email address used for the purchase.', 'polski'));
             return;
         }
         if ($orderNumber === '') {
-            $this->setNotice('error', __('Brakuje numeru zamówienia. Sprawdź e-mail potwierdzający zakup i wpisz numer z linii „Twoje zamówienie #…".', 'polski'));
+            $this->setNotice('error', __('The order number is missing. Check your purchase confirmation email and enter the number from the "Your order #..." line.', 'polski'));
             return;
         }
         if ($email === '' || ! is_email($email)) {
-            $this->setNotice('error', __('Adres e-mail wygląda na nieprawidłowy. Wpisz pełny adres w formacie ty@example.com - ten sam, który podałeś przy zakupie.', 'polski'));
+            $this->setNotice('error', __('That email address does not look valid. Enter the full address in the form you@example.com, the same one you used for the purchase.', 'polski'));
             return;
         }
 
         if (! $this->checkRateLimit($email)) {
-            $this->setNotice('error', __('Zbyt wiele prób w krótkim czasie. Spróbuj ponownie za 15 minut. Jeśli nie otrzymałeś wcześniej wysłanego linku, sprawdź folder Spam.', 'polski'));
+            $this->setNotice('error', __('Too many attempts in a short time. Please try again in 15 minutes. If an earlier link never arrived, check your spam folder.', 'polski'));
             return;
         }
 
         $order = $this->locateOrder($orderNumber);
-        $maskedNotice = __('Jeśli to zamówienie istnieje, wysłaliśmy link do formularza na adres e-mail podany przy zakupie. Sprawdź skrzynkę odbiorczą (oraz folder Spam) - wiadomość powinna dotrzeć w ciągu kilku minut.', 'polski');
+        $maskedNotice = __('If that order exists, we have sent a link to the form to the email address used for the purchase. Check your inbox and your spam folder; the message should arrive within a few minutes.', 'polski');
 
         // Always show the same response so the form does not leak order-existence info.
         if (! $order instanceof \WC_Order || strcasecmp($order->get_billing_email(), $email) !== 0) {
@@ -94,6 +101,7 @@ final class GuestWithdrawalService implements HasHooks
         }
 
         if (! $this->withdrawal->isEligible($order)) {
+            $this->sendIneligibleNotice($order, $email);
             $this->setNotice('success', $maskedNotice);
             return;
         }
@@ -150,7 +158,7 @@ final class GuestWithdrawalService implements HasHooks
         }
 
         $requestMethod = isset($_SERVER['REQUEST_METHOD'])
-            ? sanitize_key((string) wp_unslash($_SERVER['REQUEST_METHOD']))
+            ? strtoupper(sanitize_key((string) wp_unslash($_SERVER['REQUEST_METHOD'])))
             : '';
 
         if ($requestMethod === 'POST' && isset($_POST['polski_guest_submit'])) {
@@ -159,28 +167,17 @@ final class GuestWithdrawalService implements HasHooks
                 : '';
 
             if (! wp_verify_nonce($submitNonce, 'polski_guest_submit_' . $token)) {
-                return $this->renderError(__('Weryfikacja bezpieczeństwa nie powiodła się. Załaduj stronę ponownie i spróbuj jeszcze raz.', 'polski'));
+                return $this->renderError(__('The security check failed. Reload the page and try again.', 'polski'));
             }
 
             $reason = isset($_POST['polski_withdrawal_reason'])
                 ? sanitize_textarea_field(wp_unslash((string) $_POST['polski_withdrawal_reason']))
                 : null;
 
-            $created = $this->repository->createForGuest(
-                $order->get_id(),
-                $payload['email'],
-                $reason,
-                null,
-            );
+            $created = $this->fileForGuest($order, $payload['email'], $reason);
 
             if ($created <= 0) {
-                do_action(
-                    'polski/withdrawal/persist_failed',
-                    $order->get_id(),
-                    ['flow' => 'guest', 'email' => $payload['email']],
-                );
-
-                return $this->renderError(__('Nie udało się zapisać oświadczenia. Spróbuj ponownie za chwilę albo skontaktuj się ze sklepem.', 'polski'));
+                return $this->renderError(__('The declaration could not be saved. Try again in a moment or contact the shop.', 'polski'));
             }
 
             $this->consumeToken($token);
@@ -188,14 +185,14 @@ final class GuestWithdrawalService implements HasHooks
             do_action('polski/withdrawal/guest_requested', $created, $order, $payload['email']);
 
             $declarationId = sprintf('POL-WD-%06d', $created);
-            return '<div class="polski-withdrawal-success" role="status" aria-live="polite" lang="pl">'
-                . '<h2>' . esc_html__('Oświadczenie złożone', 'polski') . '</h2>'
+            return '<div class="polski-withdrawal-success" role="status" aria-live="polite">'
+                . '<h2>' . esc_html__('Declaration filed', 'polski') . '</h2>'
                 . '<p>' . sprintf(
                     /* translators: %s = declaration id (POL-WD-XXXXXX) */
-                    esc_html__('Twoje oświadczenie zostało zarejestrowane pod numerem %s. Wysłaliśmy potwierdzenie na adres podany przy zakupie - sprawdź skrzynkę odbiorczą oraz folder Spam.', 'polski'),
+                    esc_html__('Your declaration has been registered under number %s. We have sent a confirmation to the address used for the purchase; check your inbox and your spam folder.', 'polski'),
                     '<strong>' . esc_html($declarationId) . '</strong>',
                 ) . '</p>'
-                . '<p>' . esc_html__('Zachowaj numer oświadczenia na wypadek kontaktu ze sklepem.', 'polski') . '</p>'
+                . '<p>' . esc_html__('Keep the declaration number in case you contact the shop.', 'polski') . '</p>'
                 . '</div>';
         }
 
@@ -210,6 +207,18 @@ final class GuestWithdrawalService implements HasHooks
         // phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
 
         return (string) ob_get_clean();
+    }
+
+    /**
+     * File a guest declaration through the same path as a logged-in one:
+     * eligibility, excluded items, per-item rows, order note and status.
+     * Returns the declaration id, or 0 when nothing could be filed.
+     */
+    public function fileForGuest(\WC_Order $order, string $email, ?string $reason): int
+    {
+        $request = $this->withdrawal->createRequest($order->get_id(), $reason, null, $email);
+
+        return $request !== null ? $request->id : 0;
     }
 
     /**
@@ -234,6 +243,7 @@ final class GuestWithdrawalService implements HasHooks
         }
 
         if (! $this->withdrawal->isEligible($order)) {
+            $this->sendIneligibleNotice($order, $email);
             return;
         }
 
@@ -297,30 +307,59 @@ final class GuestWithdrawalService implements HasHooks
 
     private function locateOrder(string $orderNumber): ?\WC_Order
     {
-        $orderNumber = ltrim($orderNumber, '#');
-        $id = (int) $orderNumber;
+        $cleanOrderNumber = trim(ltrim(trim($orderNumber), '#'));
+        if ($cleanOrderNumber === '') {
+            return null;
+        }
+
+        $id = (int) $cleanOrderNumber;
+
+        // An ID only wins when it is also the number the shop shows: with a
+        // sequential-numbers plugin, "1234" typed by one customer can be the
+        // post ID of someone else's order.
+        if ($id > 0 && (string) $id === $cleanOrderNumber) {
+            $order = wc_get_order($id);
+            if ($order instanceof \WC_Order && (string) $order->get_order_number() === $cleanOrderNumber) {
+                return $order;
+            }
+        }
+
+        // One query per key with the top-level meta_key/meta_value args: both
+        // order datastores honour those, while the CPT datastore drops a
+        // meta_query and returns every order unfiltered.
+        $found = null;
+
+        foreach (['_order_number', '_order_number_formatted', 'order_number', '_sequential_order_number'] as $metaKey) {
+            $orders = wc_get_orders([
+                'limit' => 1,
+                'orderby' => 'date',
+                'order' => 'DESC',
+                'meta_key' => $metaKey,
+                'meta_value' => $cleanOrderNumber,
+            ]);
+
+            $order = is_array($orders) ? ($orders[0] ?? null) : null;
+
+            if (! $order instanceof \WC_Order) {
+                continue;
+            }
+
+            // Keep the newest match across keys, as the single OR query did.
+            if (! $found instanceof \WC_Order
+                || (int) $order->get_date_created()?->getTimestamp() > (int) $found->get_date_created()?->getTimestamp()) {
+                $found = $order;
+            }
+        }
+
+        if ($found instanceof \WC_Order) {
+            return $found;
+        }
 
         if ($id > 0) {
             $order = wc_get_order($id);
             if ($order instanceof \WC_Order) {
                 return $order;
             }
-        }
-
-        $orders = wc_get_orders([
-            'limit' => 1,
-            'orderby' => 'date',
-            'order' => 'DESC',
-            'meta_query' => [
-                [
-                    'key' => '_order_number',
-                    'value' => $orderNumber,
-                ],
-            ],
-        ]);
-
-        if (is_array($orders) && isset($orders[0]) && $orders[0] instanceof \WC_Order) {
-            return $orders[0];
         }
 
         return null;
@@ -362,17 +401,9 @@ final class GuestWithdrawalService implements HasHooks
 
     private function clientIp(): string
     {
-        $candidates = ['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'];
-        foreach ($candidates as $key) {
-            if (! empty($_SERVER[$key])) {
-                $value = sanitize_text_field((string) wp_unslash($_SERVER[$key]));
-                $value = trim(explode(',', $value)[0] ?? '');
-                if ($value !== '') {
-                    return $value;
-                }
-            }
-        }
-        return '0.0.0.0';
+        // Trust only REMOTE_ADDR unless an explicit reverse proxy is configured;
+        // forwarding headers are spoofable and would defeat the rate limiter.
+        return \Polski\Util\ClientIp::resolve();
     }
 
     private function sendMagicLink(\WC_Order $order, string $email, string $token): void
@@ -382,19 +413,56 @@ final class GuestWithdrawalService implements HasHooks
 
         $subject = sprintf(
             /* translators: %s = order number */
-            __('Link do odstąpienia od umowy - zamówienie #%s', 'polski'),
+            __('Withdrawal link for order #%s', 'polski'),
             $order->get_order_number(),
         );
 
-        $body = sprintf(
-            /* translators: 1: order number, 2: minutes until expiry, 3: magic link URL */
-            __("Otrzymaliśmy prośbę o złożenie oświadczenia o odstąpieniu od umowy dla zamówienia #%1\$s.\n\nAby kontynuować, kliknij poniższy link w ciągu %2\$d minut:\n\n%3\$s\n\nLink jest jednorazowy. Jeśli to nie Ty wysłałeś prośbę, możesz zignorować tę wiadomość.", 'polski'),
-            $order->get_order_number(),
-            (int) round(self::TOKEN_TTL_SECONDS / 60),
-            $link,
-        );
+        $minutes = (int) round(self::TOKEN_TTL_SECONDS / 60);
 
-        $sent = wp_mail($email, $subject, $body);
+        $mailer = function_exists('WC') ? WC()->mailer() : null;
+        $fromName = ($mailer instanceof \WC_Emails && method_exists($mailer, 'get_from_name'))
+            ? $mailer->get_from_name()
+            : get_bloginfo('name');
+        $fromAddress = ($mailer instanceof \WC_Emails && method_exists($mailer, 'get_from_address'))
+            ? $mailer->get_from_address()
+            : get_option('admin_email');
+
+        $headers = [];
+        if (! empty($fromAddress) && is_email((string) $fromAddress)) {
+            $headers[] = sprintf('From: %s <%s>', (string) $fromName, (string) $fromAddress);
+            $headers[] = sprintf('Reply-To: %s <%s>', (string) $fromName, (string) $fromAddress);
+        }
+
+        if ($mailer instanceof \WC_Emails && method_exists($mailer, 'wrap_message')) {
+            $headers[] = 'Content-Type: text/html; charset=UTF-8';
+            $buttonText = __('Open withdrawal form', 'polski');
+            $htmlContent = '<p>' . sprintf(
+                /* translators: %s = order number */
+                esc_html__('We received a request to file a withdrawal declaration for order #%s.', 'polski'),
+                esc_html((string) $order->get_order_number()),
+            ) . '</p>'
+            . '<p>' . sprintf(
+                /* translators: %d = minutes until expiry */
+                esc_html__('To continue, click the link below within %d minutes:', 'polski'),
+                $minutes,
+            ) . '</p>'
+            . '<p style="margin: 20px 0;"><a href="' . esc_url($link) . '" style="background-color: #0073aa; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 4px; font-weight: bold; display: inline-block;">' . esc_html($buttonText) . '</a></p>'
+            . '<p style="font-size: 13px; color: #666666;">' . esc_html__('If the button does not work, copy and paste this link into your browser:', 'polski') . '<br /><a href="' . esc_url($link) . '" style="word-break: break-all;">' . esc_html($link) . '</a></p>'
+            . '<p style="font-size: 12px; color: #888888; margin-top: 20px;">' . esc_html__('The link can be used once. If you did not make this request, you can ignore this message.', 'polski') . '</p>';
+
+            $body = $mailer->wrap_message($subject, $htmlContent);
+        } else {
+            $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+            $body = sprintf(
+                /* translators: 1: order number, 2: minutes until expiry, 3: magic link URL */
+                __("We received a request to file a withdrawal declaration for order #%1\$s.\n\nTo continue, click the link below within %2\$d minutes:\n\n%3\$s\n\nThe link can be used once. If you did not make this request, you can ignore this message.", 'polski'),
+                $order->get_order_number(),
+                $minutes,
+                $link,
+            );
+        }
+
+        $sent = wp_mail($email, $subject, $body, $headers);
 
         if (! $sent) {
             do_action(
@@ -404,6 +472,51 @@ final class GuestWithdrawalService implements HasHooks
                 ['order_id' => $order->get_id(), 'context' => 'magic_link'],
             );
         }
+    }
+
+    private function sendIneligibleNotice(\WC_Order $order, string $email): void
+    {
+        $subject = sprintf(
+            /* translators: %s = order number */
+            __('Information regarding return for order #%s', 'polski'),
+            $order->get_order_number(),
+        );
+
+        $mailer = function_exists('WC') ? WC()->mailer() : null;
+        $fromName = ($mailer instanceof \WC_Emails && method_exists($mailer, 'get_from_name'))
+            ? $mailer->get_from_name()
+            : get_bloginfo('name');
+        $fromAddress = ($mailer instanceof \WC_Emails && method_exists($mailer, 'get_from_address'))
+            ? $mailer->get_from_address()
+            : get_option('admin_email');
+
+        $headers = [];
+        if (! empty($fromAddress) && is_email((string) $fromAddress)) {
+            $headers[] = sprintf('From: %s <%s>', (string) $fromName, (string) $fromAddress);
+            $headers[] = sprintf('Reply-To: %s <%s>', (string) $fromName, (string) $fromAddress);
+        }
+
+        if ($mailer instanceof \WC_Emails && method_exists($mailer, 'wrap_message')) {
+            $headers[] = 'Content-Type: text/html; charset=UTF-8';
+            $htmlContent = '<p>' . sprintf(
+                /* translators: %s = order number */
+                esc_html__('We received a request regarding a return declaration for order #%s.', 'polski'),
+                esc_html((string) $order->get_order_number()),
+            ) . '</p>'
+            . '<p>' . esc_html__('Unfortunately, this order is not eligible for an online withdrawal declaration (for example, the withdrawal period, counted from the date the order was completed, may have passed, all products may have already been returned, or the purchased products may be exempt from the right of withdrawal under applicable consumer law).', 'polski') . '</p>'
+            . '<p>' . esc_html__('If you believe this is an error or have questions regarding your order, please reply directly to this email to contact the shop.', 'polski') . '</p>';
+
+            $body = $mailer->wrap_message($subject, $htmlContent);
+        } else {
+            $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+            $body = sprintf(
+                /* translators: %s = order number */
+                __("We received a request regarding a return declaration for order #%s.\n\nUnfortunately, this order is not eligible for an online withdrawal declaration (for example, the withdrawal period, counted from the date the order was completed, may have passed, all products may have already been returned, or the purchased products may be exempt from the right of withdrawal under applicable consumer law).\n\nIf you believe this is an error or have questions regarding your order, please reply directly to this email to contact the shop.", 'polski'),
+                $order->get_order_number(),
+            );
+        }
+
+        wp_mail($email, $subject, $body, $headers);
     }
 
     private function getLookupUrl(): string
@@ -417,7 +530,48 @@ final class GuestWithdrawalService implements HasHooks
             }
         }
 
+        $detectedPageId = $this->detectLookupPageId();
+        if ($detectedPageId > 0) {
+            $url = get_permalink($detectedPageId);
+            if (is_string($url) && $url !== '') {
+                return $url;
+            }
+        }
+
+        if (function_exists('wp_get_referer') && wp_get_referer()) {
+            $referer = (string) wp_get_referer();
+            if ($referer !== '') {
+                $host = (string) wp_parse_url($referer, PHP_URL_HOST);
+                $homeHost = (string) wp_parse_url(home_url(), PHP_URL_HOST);
+                if ($host !== '' && strcasecmp($host, $homeHost) === 0) {
+                    $clean = strtok($referer, '?');
+                    if (is_string($clean) && $clean !== '') {
+                        return $clean;
+                    }
+                }
+            }
+        }
+
         return home_url('/');
+    }
+
+    private function detectLookupPageId(): int
+    {
+        global $wpdb;
+        if (! $wpdb instanceof \wpdb || empty($wpdb->posts)) {
+            return 0;
+        }
+
+        $pageId = (int) $wpdb->get_var(
+            "SELECT ID FROM {$wpdb->posts}
+             WHERE post_type = 'page'
+               AND post_status = 'publish'
+               AND post_content LIKE '%[polski_withdrawal_lookup%'
+             ORDER BY ID ASC
+             LIMIT 1"
+        );
+
+        return $pageId > 0 ? $pageId : 0;
     }
 
     /**

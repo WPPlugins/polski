@@ -28,11 +28,20 @@ final class PriceDisplayService
         $productAmount = (float) $product->get_meta('_polski_unit_price_product_amount', true);
         $unitSlug = (string) $product->get_meta('_polski_unit_price_unit', true);
 
+        // Variations set their own quantity; unit and base come from the product
+        // when the variation leaves them empty.
+        $parent = $product->get_parent_id() > 0 ? wc_get_product($product->get_parent_id()) : null;
+        if ($parent instanceof \WC_Product) {
+            $unitSlug = $unitSlug !== '' ? $unitSlug : (string) $parent->get_meta('_polski_unit_price_unit', true);
+            $baseAmount = $baseAmount > 0 ? $baseAmount : (float) $parent->get_meta('_polski_unit_price_base', true);
+        }
+
         if ($baseAmount <= 0 || $productAmount <= 0 || $unitSlug === '') {
             return null;
         }
 
-        $price = (float) $product->get_price();
+        // Gross or net, as WooCommerce shows the price this sits next to.
+        $price = (float) wc_get_price_to_display($product);
 
         if ($price <= 0) {
             return null;
@@ -52,6 +61,10 @@ final class PriceDisplayService
      */
     public function getUnitPriceHtml(\WC_Product $product): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('unit_price')) {
+            return '';
+        }
+
         $settings = get_option('polski_prices', []);
 
         if (! is_array($settings) || ! ($settings['unit_price_enabled'] ?? true)) {
@@ -66,6 +79,11 @@ final class PriceDisplayService
 
         $priceFormatted = wc_price($unitPrice->pricePerUnit, ['currency' => $unitPrice->currency]);
         $unitLabel = $this->getUnitLabel($unitPrice->unit);
+
+        // A price per 1000 ml is not a price per ml: carry the base into the label.
+        if ((float) $unitPrice->baseAmount !== 1.0) {
+            $unitLabel = wc_format_localized_decimal((string) $unitPrice->baseAmount) . ' ' . $unitLabel;
+        }
 
         $template = $settings['unit_price_text'] ?? '{price} / {unit}';
 
@@ -97,6 +115,10 @@ final class PriceDisplayService
      */
     public function getFromPriceHtml(string $priceHtml, \WC_Product $product): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('from_price')) {
+            return $priceHtml;
+        }
+
         if (! $product instanceof \WC_Product_Variable) {
             return $priceHtml;
         }
@@ -147,6 +169,10 @@ final class PriceDisplayService
      */
     public function getVatNoticeHtml(\WC_Product $product): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('tax_display')) {
+            return '';
+        }
+
         return $this->taxDisplay->getVatNoticeHtml($product);
     }
 
@@ -155,6 +181,10 @@ final class PriceDisplayService
      */
     public function getShippingNoticeHtml(): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('shipping_notice')) {
+            return '';
+        }
+
         return $this->taxDisplay->getShippingNoticeHtml();
     }
 
@@ -163,6 +193,10 @@ final class PriceDisplayService
      */
     public function getOmnibusPriceHtml(\WC_Product $product): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('omnibus')) {
+            return '';
+        }
+
         if (! $this->omnibus->isEnabled()) {
             return '';
         }

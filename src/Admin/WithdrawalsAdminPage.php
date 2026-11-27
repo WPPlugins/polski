@@ -32,6 +32,12 @@ final class WithdrawalsAdminPage implements HasHooks
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         add_action('admin_menu', [$this, 'registerMenu'], 65);
         add_action('admin_post_polski_register_manual_withdrawal', [$this, 'handleManualSubmission']);
         add_action('admin_post_polski_withdrawal_bulk', [$this, 'handleBulkAction']);
@@ -207,15 +213,16 @@ final class WithdrawalsAdminPage implements HasHooks
                                 <td><?php echo esc_html(wp_trim_words((string) ($row->reason ?? ''), 12)); ?></td>
                                 <td>
                                     <?php if ($row->aiCategory !== null) : ?>
-                                        <code class="polski-ai-badge"><?php echo esc_html(ucwords(str_replace('_', ' ', $row->aiCategory))); ?></code>
+                                        <code class="polski-ai-badge" title="<?php esc_attr_e('Classified automatically by AI', 'polski'); ?>"><?php echo esc_html(ucwords(str_replace('_', ' ', $row->aiCategory))); ?></code>
                                         <?php if ($row->aiConfidence !== null) : ?>
                                             <small class="polski-ai-confidence" style="color:#666;"><?php echo esc_html(sprintf('%d%%', (int) round($row->aiConfidence * 100))); ?></small>
                                         <?php endif; ?>
+                                        <span class="screen-reader-text"><?php esc_html_e('(classified automatically by AI)', 'polski'); ?></span>
                                     <?php else : ?>
-                                        <span style="color:#999;">&mdash;</span>
+                                        <span style="color:#999;">, </span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?php echo esc_html($row->requestedAt->date_i18n(get_option('date_format') . ' H:i')); ?></td>
+                                <td><?php echo esc_html((string) (wp_date((string) get_option('date_format') . ' H:i', $row->requestedAt->getTimestamp()) ?: '')); ?></td>
                             </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -240,7 +247,7 @@ final class WithdrawalsAdminPage implements HasHooks
             : [];
 
         if ($rawAction === '' || $rawAction === '-1' || $ids === []) {
-            $this->setNotice('warning', __('Wybierz akcję i co najmniej jedną pozycję.', 'polski'));
+            $this->setNotice('warning', __('Choose an action and at least one row.', 'polski'));
             wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE_SLUG));
             exit;
         }
@@ -249,7 +256,7 @@ final class WithdrawalsAdminPage implements HasHooks
             'confirm' => $this->bulkConfirm($ids),
             'reject' => $this->bulkReject($ids),
             'export_csv' => $this->bulkExportCsv($ids),
-            default => $this->setNotice('error', __('Nieznana akcja zbiorcza.', 'polski')),
+            default => $this->setNotice('error', __('Unknown bulk action.', 'polski')),
         };
 
         if ($rawAction !== 'export_csv') {
@@ -273,7 +280,7 @@ final class WithdrawalsAdminPage implements HasHooks
             $done > 0 ? 'success' : 'warning',
             sprintf(
                 /* translators: 1: succeeded, 2: total selected */
-                _n('Potwierdzono %1$d z %2$d zaznaczonych oświadczeń.', 'Potwierdzono %1$d z %2$d zaznaczonych oświadczeń.', count($ids), 'polski'),
+                _n('Confirmed %1$d of %2$d selected declarations.', 'Confirmed %1$d of %2$d selected declarations.', count($ids), 'polski'),
                 $done,
                 count($ids),
             ),
@@ -287,7 +294,7 @@ final class WithdrawalsAdminPage implements HasHooks
     {
         $done = 0;
         foreach ($ids as $id) {
-            if ($this->withdrawal->reject($id, __('Odrzucone akcją zbiorczą.', 'polski'))) {
+            if ($this->withdrawal->reject($id, __('Rejected by a bulk action.', 'polski'))) {
                 $done++;
             }
         }
@@ -295,7 +302,7 @@ final class WithdrawalsAdminPage implements HasHooks
             $done > 0 ? 'success' : 'warning',
             sprintf(
                 /* translators: 1: succeeded, 2: total selected */
-                _n('Odrzucono %1$d z %2$d zaznaczonych oświadczeń.', 'Odrzucono %1$d z %2$d zaznaczonych oświadczeń.', count($ids), 'polski'),
+                _n('Rejected %1$d of %2$d selected declarations.', 'Rejected %1$d of %2$d selected declarations.', count($ids), 'polski'),
                 $done,
                 count($ids),
             ),
@@ -328,7 +335,7 @@ final class WithdrawalsAdminPage implements HasHooks
             if ($request === null) {
                 continue;
             }
-            fputcsv($handle, [
+            fputcsv($handle, \Polski\Util\Csv::row([
                 (string) $request->id,
                 (string) $request->orderId,
                 (string) ($request->customerId ?? ''),
@@ -345,10 +352,10 @@ final class WithdrawalsAdminPage implements HasHooks
                 $request->languageCode,
                 (string) ($request->aiCategory ?? ''),
                 $request->aiConfidence !== null ? number_format($request->aiConfidence, 3, '.', '') : '',
-            ]);
+            ]));
         }
 
-        fclose($handle);
+        fclose($handle); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- streaming CSV to php://output, WP_Filesystem does not apply
         exit;
     }
 
@@ -386,7 +393,7 @@ final class WithdrawalsAdminPage implements HasHooks
                         <td>
                             <select name="polski_channel" id="polski_channel">
                                 <option value="phone"><?php esc_html_e('Phone', 'polski'); ?></option>
-                                <option value="email"><?php esc_html_e('E-mail', 'polski'); ?></option>
+                                <option value="email"><?php esc_html_e('Email', 'polski'); ?></option>
                                 <option value="letter"><?php esc_html_e('Letter / post', 'polski'); ?></option>
                                 <option value="in_store"><?php esc_html_e('In-store / in-person', 'polski'); ?></option>
                                 <option value="other"><?php esc_html_e('Other', 'polski'); ?></option>

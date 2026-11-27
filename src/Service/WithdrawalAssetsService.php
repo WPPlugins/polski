@@ -21,6 +21,12 @@ final class WithdrawalAssetsService implements HasHooks
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         add_action('wp_enqueue_scripts', [$this, 'maybeEnqueue']);
     }
 
@@ -47,6 +53,19 @@ final class WithdrawalAssetsService implements HasHooks
             $version,
             ['in_footer' => true, 'strategy' => 'defer'],
         );
+
+        // The script had three Polish sentences compiled into it, shown to
+        // every shop whatever its language, while the form around them was
+        // translated. A .pot cannot reach a string literal in a .js file, so
+        // they are passed in from here.
+        wp_localize_script(self::HANDLE, 'polskiWithdrawalForm', [
+            'i18n' => [
+                'sending' => __('Sending...', 'polski'),
+                'noneSelected' => __('No items selected.', 'polski'),
+                /* translators: %d: number of items the customer selected */
+                'selected' => __('%d item(s) selected for withdrawal.', 'polski'),
+            ],
+        ]);
     }
 
     private function shouldEnqueue(): bool

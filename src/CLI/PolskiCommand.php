@@ -43,6 +43,27 @@ class PolskiCommand
     }
 
     /**
+     * Import the price history of the "Omnibus" plugin (iworks) into Polski.
+     *
+     * Runs on upgrade by itself; safe to repeat, it only adds what is missing and removes what is wrong.
+     *
+     * ## EXAMPLES
+     *
+     *     wp polski import-iworks
+     *
+     * @subcommand import-iworks
+     *
+     * @param list<string>         $args
+     * @param array<string, mixed> $assocArgs
+     */
+    public function importIworks(array $args, array $assocArgs): void
+    {
+        $result = (new \Polski\Service\IworksOmnibusImport())->run();
+
+        \WP_CLI::success(sprintf('Imported %d price history rows, removed %d.', $result['imported'], $result['removed']));
+    }
+
+    /**
      * Flush all caches.
      *
      * ## EXAMPLES

@@ -20,8 +20,9 @@ class WithdrawalConfirmationEmail extends \WC_Email
     private function getWithdrawalSettings(): array
     {
         $settings = get_option('polski_withdrawal', []);
+        $defaults = \Polski\Activator::defaults()['polski_withdrawal'] ?? [];
 
-        return is_array($settings) ? $settings : [];
+        return wp_parse_args(is_array($settings) ? $settings : [], is_array($defaults) ? $defaults : []);
     }
 
     public function __construct()
@@ -114,12 +115,12 @@ class WithdrawalConfirmationEmail extends \WC_Email
 
     public function get_default_subject(): string
     {
-        return (string) ($this->getWithdrawalSettings()['email_subject'] ?? 'Your withdrawal request for order #{order_number} has been confirmed.');
+        return (string) ($this->getWithdrawalSettings()['email_subject'] ?? '');
     }
 
     public function get_default_heading(): string
     {
-        return (string) ($this->getWithdrawalSettings()['email_heading'] ?? 'Withdrawal confirmed');
+        return (string) ($this->getWithdrawalSettings()['email_heading'] ?? '');
     }
 
     public function get_content_html(): string
@@ -134,6 +135,13 @@ class WithdrawalConfirmationEmail extends \WC_Email
                 'sent_to_admin' => false,
                 'plain_text' => false,
                 'email' => $this,
+                'polski_order' => $this->object,
+                'polski_request' => $this->request,
+                'polski_email_heading' => $this->get_heading(),
+                'polski_additional_content' => $this->get_additional_content(),
+                'polski_sent_to_admin' => false,
+                'polski_plain_text' => false,
+                'polski_email' => $this,
             ],
             '',
             $this->template_base,
@@ -152,14 +160,57 @@ class WithdrawalConfirmationEmail extends \WC_Email
                 'sent_to_admin' => false,
                 'plain_text' => true,
                 'email' => $this,
+                'polski_order' => $this->object,
+                'polski_request' => $this->request,
+                'polski_email_heading' => $this->get_heading(),
+                'polski_additional_content' => $this->get_additional_content(),
+                'polski_sent_to_admin' => false,
+                'polski_plain_text' => true,
+                'polski_email' => $this,
             ],
             '',
             $this->template_base,
         );
     }
 
+    /**
+     * The order lines this declaration covers, with the declared quantity and
+     * its share of the line total. A partial withdrawal must not read like the
+     * whole order in the customer's proof of filing.
+     *
+     * @return list<array{item: \WC_Order_Item_Product, quantity: float, total: float}>
+     */
+    public static function declaredLines(\WC_Order $order, WithdrawalRequest $request): array
+    {
+        $declared = [];
+        $rows = \Polski\Plugin::instance()->container()
+            ->get(\Polski\Repository\WithdrawalItemsRepository::class)
+            ->findByWithdrawal($request->id);
+        foreach ($rows as $row) {
+            $itemId = (int) $row->order_item_id;
+            $declared[$itemId] = ($declared[$itemId] ?? 0) + (float) $row->quantity;
+        }
+
+        $lines = [];
+        foreach ($order->get_items() as $itemId => $item) {
+            if (! $item instanceof \WC_Order_Item_Product) {
+                continue;
+            }
+            // Requests filed before per-item rows existed cover the whole order.
+            if ($declared !== [] && ! isset($declared[(int) $itemId])) {
+                continue;
+            }
+            $orderedQty = (float) $item->get_quantity();
+            $qty = $declared[(int) $itemId] ?? $orderedQty;
+            $total = $orderedQty > 0 ? (float) $item->get_total() / $orderedQty * $qty : (float) $item->get_total();
+            $lines[] = ['item' => $item, 'quantity' => $qty, 'total' => round($total, wc_get_price_decimals())];
+        }
+
+        return $lines;
+    }
+
     public function get_default_additional_content(): string
     {
-        return (string) ($this->getWithdrawalSettings()['email_additional_content'] ?? 'Your refund will be processed within 14 days after the returned products are received.');
+        return (string) ($this->getWithdrawalSettings()['email_additional_content'] ?? '');
     }
 }

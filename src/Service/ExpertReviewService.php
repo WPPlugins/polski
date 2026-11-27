@@ -25,7 +25,7 @@ final class ExpertReviewService implements HasHooks
     /**
      * Per-request memo for `getReviewsForProduct()`. The single product page
      * calls the query twice (once from `displayOnProduct` and once from
-     * `outputSchema`) so memoising on the productId saves a duplicate WP_Query.
+     * `addSchemaReviews`) so memoising on the productId saves a duplicate WP_Query.
      *
      * @var array<int, list<\WP_Post>>
      */
@@ -39,13 +39,14 @@ final class ExpertReviewService implements HasHooks
 
         add_action('init', [$this, 'registerPostType']);
         add_action('add_meta_boxes', [$this, 'addMetaBoxes']);
+        add_action('admin_enqueue_scripts', [$this, 'enqueueProductSearch']);
         add_action('save_post_' . self::CPT, [$this, 'saveMetaBoxes']);
 
         // Display on product page.
         add_action('woocommerce_after_single_product_summary', [$this, 'displayOnProduct'], 15);
 
-        // Schema.org markup.
-        add_action('wp_footer', [$this, 'outputSchema']);
+        // Schema.org markup, merged into WooCommerce's own Product node.
+        add_filter('woocommerce_structured_data_product', [$this, 'addSchemaReviews'], 10, 2);
     }
 
     public function registerPostType(): void
@@ -80,6 +81,24 @@ final class ExpertReviewService implements HasHooks
         );
     }
 
+    /**
+     * Load WooCommerce's own product search on this CPT's edit screen.
+     *
+     * The picker below is an AJAX search, so the screen no longer reads the
+     * catalogue to draw itself.
+     */
+    public function enqueueProductSearch(): void
+    {
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+
+        if ($screen === null || $screen->post_type !== self::CPT) {
+            return;
+        }
+
+        wp_enqueue_script('wc-enhanced-select');
+        wp_enqueue_style('woocommerce_admin_styles');
+    }
+
     public function renderMetaBox(\WP_Post $post): void
     {
         wp_nonce_field('polski_expert_review', '_polski_er_nonce');
@@ -88,19 +107,23 @@ final class ExpertReviewService implements HasHooks
         $rating = (float) get_post_meta($post->ID, self::META_RATING, true);
         $verdict = get_post_meta($post->ID, self::META_VERDICT, true);
 
-        // Product selector.
+        // Product selector. WooCommerce's own AJAX search, so a store with
+        // 20000 products does not load all of them to draw one dropdown. The
+        // only option in the markup is the one already chosen.
+        $selected = $productId > 0 ? wc_get_product($productId) : null;
+
         echo '<p><label><strong>' . esc_html__('Product', 'polski') . '</strong></label><br>';
-        echo '<select name="expert_review_product_id" style="width:100%">';
-        echo '<option value="">' . esc_html__('Select product...', 'polski') . '</option>';
+        printf(
+            '<select class="wc-product-search" name="expert_review_product_id" style="width:100%%" data-placeholder="%s" data-action="woocommerce_json_search_products_and_variations" data-allow_clear="true">',
+            esc_attr__('Search for a product...', 'polski'),
+        );
 
-        $products = wc_get_products(['limit' => -1, 'status' => 'publish', 'orderby' => 'title', 'order' => 'ASC']);
-        $products = is_array($products) ? $products : [];
-
-        foreach ($products as $product) {
-            echo '<option value="' . esc_attr((string) $product->get_id()) . '"'
-                . selected($productId, $product->get_id(), false) . '>'
-                . esc_html($product->get_name())
-                . '</option>';
+        if ($selected instanceof \WC_Product) {
+            printf(
+                '<option value="%s" selected="selected">%s</option>',
+                esc_attr((string) $selected->get_id()),
+                esc_html(wp_strip_all_tags($selected->get_formatted_name())),
+            );
         }
 
         echo '</select></p>';
@@ -156,7 +179,7 @@ final class ExpertReviewService implements HasHooks
             return;
         }
 
-        $reviews = $this->getReviewsForProduct($product->get_id());
+        $reviews = $this->getReviewsForProduct($product);
 
         if (empty($reviews)) {
             return;
@@ -170,7 +193,9 @@ final class ExpertReviewService implements HasHooks
             $verdict = get_post_meta($review->ID, self::META_VERDICT, true);
             $author = get_the_author_meta('display_name', (int) $review->post_author);
             $date = get_the_date('', $review);
-            $thumbnail = get_the_post_thumbnail($review->ID, 'thumbnail');
+            $thumbnailId = (int) get_post_thumbnail_id($review);
+            $alt = $thumbnailId > 0 ? trim((string) get_post_meta($thumbnailId, '_wp_attachment_image_alt', true)) : '';
+            $thumbnail = $thumbnailId > 0 ? get_the_post_thumbnail($review->ID, 'thumbnail', ['alt' => $alt !== '' ? $alt : $review->post_title]) : '';
 
             echo '<div class="polski-expert-review" style="border:1px solid #e2e8f0;border-radius:8px;padding:20px;margin-bottom:16px">';
 
@@ -188,6 +213,10 @@ final class ExpertReviewService implements HasHooks
             }
 
             echo '</div>';
+
+            if ($thumbnail !== '') {
+                echo '<div class="polski-expert-review-image" style="margin-bottom:12px">' . wp_kses_post($thumbnail) . '</div>';
+            }
 
             // Content.
             echo '<div class="polski-expert-review-content">' . wp_kses_post(wpautop($review->post_content)) . '</div>';
@@ -210,24 +239,18 @@ final class ExpertReviewService implements HasHooks
     }
 
     /**
-     * Output Schema.org Review markup.
+     * Add expert reviews to WooCommerce's Product JSON-LD. A second standalone
+     * Product node (no @id, no offers) would be a duplicate product to Google.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
      */
-    public function outputSchema(): void
+    public function addSchemaReviews(array $data, \WC_Product $product): array
     {
-        if (! is_product()) {
-            return;
-        }
-
-        global $product;
-
-        if (! $product instanceof \WC_Product) {
-            return;
-        }
-
-        $reviews = $this->getReviewsForProduct($product->get_id());
+        $reviews = $this->getReviewsForProduct($product);
 
         if (empty($reviews)) {
-            return;
+            return $data;
         }
 
         $schemaReviews = [];
@@ -256,24 +279,19 @@ final class ExpertReviewService implements HasHooks
             $schemaReviews[] = $schemaReview;
         }
 
-        $schema = [
-            '@context' => 'https://schema.org',
-            '@type' => 'Product',
-            'name' => $product->get_name(),
-            'review' => $schemaReviews,
-        ];
+        $existing = isset($data['review']) && is_array($data['review']) ? $data['review'] : [];
+        $data['review'] = array_merge($existing, $schemaReviews);
 
-        wp_print_inline_script_tag(
-            (string) wp_json_encode($schema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            ['type' => 'application/ld+json'],
-        );
+        return $data;
     }
 
     /**
      * @return list<\WP_Post>
      */
-    private function getReviewsForProduct(int $productId): array
+    private function getReviewsForProduct(\WC_Product $product): array
     {
+        $productId = $product->get_id();
+
         if (isset($this->reviewsCache[$productId])) {
             return $this->reviewsCache[$productId];
         }
@@ -281,10 +299,13 @@ final class ExpertReviewService implements HasHooks
         $query = new \WP_Query([
             'post_type' => self::CPT,
             'post_status' => 'publish',
-            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Filtering reviews by plugin's product meta key; acceptable scope (per-product list).
-            'meta_key' => self::META_PRODUCT,
-            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Filtering reviews by plugin's product meta value; acceptable scope (per-product list).
-            'meta_value' => $productId,
+            // The picker also offers variations, so a variable product shows the reviews linked to any of its variations.
+            // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Filtering reviews by plugin's product meta; acceptable scope (per-product list).
+            'meta_query' => [[
+                'key' => self::META_PRODUCT,
+                'value' => $product->is_type('variable') ? array_merge([$productId], array_map('intval', $product->get_children())) : [$productId],
+                'compare' => 'IN',
+            ]],
             'posts_per_page' => 10,
             'orderby' => 'date',
             'order' => 'DESC',

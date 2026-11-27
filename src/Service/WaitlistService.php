@@ -9,9 +9,9 @@ use Polski\Admin\ModulesPage;
 use Polski\Contract\Bootable;
 use Polski\Contract\HasHooks;
 use Polski\Repository\WaitlistRepository;
-use Polski\Util\Formatter;
 use Polski\Util\SettingsCacheable;
 use Polski\Util\TemplateLoader;
+use Polski\Vendor\StorefrontKit\Waitlist\WaitlistEngine;
 
 /**
  * Waitlist signups and back-in-stock notifications.
@@ -22,10 +22,48 @@ final class WaitlistService implements Bootable, HasHooks
 
     private const OPTION = 'polski_waitlist';
 
+    private readonly WaitlistEngine $engine;
+
     public function __construct(
         private readonly WaitlistRepository $repository,
         private readonly TemplateLoader $templateLoader,
     ) {
+        $this->engine = new WaitlistEngine(
+            repository: $this->repository,
+            ajaxAction: 'polski_waitlist_subscribe',
+            nonceAction: 'polski_waitlist',
+            scriptObjectName: 'polskiWaitlist',
+            assetHandle: 'polski-waitlist',
+            styleUrl: \Polski\Plugin::instance()->url('assets/css/waitlist.css'),
+            scriptUrl: \Polski\Plugin::instance()->url('assets/js/waitlist.js'),
+            version: \Polski\VERSION,
+            templateName: 'single-product/waitlist-form',
+            defaultMessages: [
+                'generic_error' => __('Something went wrong. Please try again.', 'polski'),
+                'product_not_found' => __('Product not found.', 'polski'),
+                'disabled' => __('Waitlist is unavailable for this product.', 'polski'),
+                'variation_required' => __('Waitlist is unavailable for this product.', 'polski'),
+                'invalid_email' => __('Provide a valid email address.', 'polski'),
+                'privacy_error' => __('You must accept the consent for email contact.', 'polski'),
+                'login_required' => __('Login to join the waitlist.', 'polski'),
+                'success' => __('Thank you. You have been added to the waitlist.', 'polski'),
+                'notify_subject' => __('Product back in stock - {product_name}', 'polski'),
+                'notify_intro' => __('Product {product_name} is back in stock.', 'polski'),
+                'notify_outro' => __('If you no longer wish to receive these messages, simply ignore this email.', 'polski'),
+            ],
+            isEnabled: fn (): bool => $this->isEnabled(),
+            settings: fn (): array => $this->getSettings(),
+            renderTemplate: function (string $template, array $data): void {
+                // Variable products get their own hidden form from
+                // renderVariableForm(), which signs up for one variation.
+                $product = $data['product'] ?? null;
+                if ($product instanceof \WC_Product && $product->is_type('variable')) {
+                    return;
+                }
+
+                $this->templateLoader->include($template, $data);
+            },
+        );
     }
 
     public function boot(): void
@@ -34,51 +72,25 @@ final class WaitlistService implements Bootable, HasHooks
 
     public function registerHooks(): void
     {
-        add_action('woocommerce_single_product_summary', [$this, 'renderForm'], 32);
-        add_action('wp_ajax_polski_waitlist_subscribe', [$this, 'handleSubscribe']);
-        add_action('wp_ajax_nopriv_polski_waitlist_subscribe', [$this, 'handleSubscribe']);
-        add_action('woocommerce_product_set_stock_status', [$this, 'notifySubscribers'], 10, 3);
-        add_action('wp_enqueue_scripts', [$this, 'enqueueAssets']);
+        $this->engine->registerHooks();
+
+        add_action('woocommerce_single_product_summary', [$this, 'renderVariableForm'], 32);
+        add_filter('woocommerce_available_variation', [$this, 'flagVariation'], 10, 3);
+        // WooCommerce fires this instead of woocommerce_product_set_stock_status
+        // for variations, on every save path (admin, REST, order restock).
+        add_action('woocommerce_variation_set_stock_status', [$this, 'notifyVariation'], 10, 3);
+        add_action('woocommerce_product_set_stock_status', [$this, 'notifyParentManagedVariations'], 10, 3);
     }
 
-    public function isEnabled(): bool
-    {
-        return ModulesPage::isModuleEnabled('waitlist');
-    }
-
-    public function enqueueAssets(): void
-    {
-        if (! $this->isEnabled() || ! is_product()) {
-            return;
-        }
-
-        wp_enqueue_style(
-            'polski-waitlist',
-            \Polski\Plugin::instance()->url('assets/css/waitlist.css'),
-            [],
-            \Polski\VERSION,
-        );
-
-        wp_enqueue_script(
-            'polski-waitlist',
-            \Polski\Plugin::instance()->url('assets/js/waitlist.js'),
-            [],
-            \Polski\VERSION,
-            ['in_footer' => true, 'strategy' => 'defer'],
-        );
-
-        wp_localize_script('polski-waitlist', 'polskiWaitlist', [
-            'ajaxUrl' => admin_url('admin-ajax.php'),
-            'nonce' => wp_create_nonce('polski_waitlist'),
-            'errorText' => __('Something went wrong. Please try again.', 'polski'),
-        ]);
-    }
-
-    public function renderForm(): void
+    /**
+     * Hidden form on variable products; waitlist.js shows it and sets the
+     * variation id once an out-of-stock variation is selected.
+     */
+    public function renderVariableForm(): void
     {
         global $product;
 
-        if (! $product instanceof \WC_Product || ! $this->shouldRenderForProduct($product)) {
+        if (! $this->isEnabled() || ! $product instanceof \WC_Product_Variable || ! ($this->getSettings()['show_on_single'] ?? true)) {
             return;
         }
 
@@ -89,90 +101,53 @@ final class WaitlistService implements Bootable, HasHooks
         ]);
     }
 
-    public function handleSubscribe(): void
+    /**
+     * Same eligibility rule the engine applies to a simple product.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function flagVariation(array $data, \WC_Product $parent, \WC_Product_Variation $variation): array
     {
-        check_ajax_referer('polski_waitlist', 'nonce');
-
-        $productId = isset($_POST['product_id']) ? absint(wp_unslash($_POST['product_id'])) : 0;
-        $email = isset($_POST['email']) ? sanitize_email((string) wp_unslash($_POST['email'])) : '';
-        $privacy = isset($_POST['privacy']) ? sanitize_text_field((string) wp_unslash($_POST['privacy'])) : '';
-        $product = wc_get_product($productId);
-
-        if (! $product instanceof \WC_Product) {
-            wp_send_json_error(['message' => (string) ($this->getSettings()['product_not_found_text'] ?? __('Product not found.', 'polski'))], 404);
+        if ($this->isEnabled()) {
+            $data['polski_waitlist'] = ! $variation->is_in_stock() || $variation->get_stock_status() === 'onbackorder';
         }
 
-        if (! $this->shouldRenderForProduct($product)) {
-            wp_send_json_error(['message' => (string) ($this->getSettings()['disabled_text'] ?? __('Waitlist is unavailable for this product.', 'polski'))], 400);
-        }
-
-        if ($email === '' || ! is_email($email)) {
-            wp_send_json_error(['message' => (string) ($this->getSettings()['invalid_email_text'] ?? __('Provide a valid email address.', 'polski'))], 422);
-        }
-
-        if ($privacy !== '1') {
-            wp_send_json_error(['message' => (string) ($this->getSettings()['privacy_error_text'] ?? __('You must accept the consent for email contact.', 'polski'))], 422);
-        }
-
-        if (! ($this->getSettings()['allow_guests'] ?? true) && ! is_user_logged_in()) {
-            wp_send_json_error(['message' => (string) ($this->getSettings()['login_required_text'] ?? __('Login to join the waitlist.', 'polski'))], 403);
-        }
-
-        $this->repository->subscribe($productId, $email, get_current_user_id() ?: null);
-
-        wp_send_json_success([
-            'message' => (string) ($this->getSettings()['success_text'] ?? __('Thank you. You have been added to the waitlist.', 'polski')),
-        ]);
+        return $data;
     }
 
-    public function notifySubscribers(int $productId, string $stockStatus, \WC_Product $product): void
+    /**
+     * Variations whose stock the parent manages are synced by a direct meta
+     * write, so they fire no hook of their own.
+     */
+    public function notifyParentManagedVariations(int $productId, string $stockStatus, \WC_Product $product): void
     {
-        if (! $this->isEnabled() || $stockStatus !== 'instock') {
+        if ($stockStatus !== 'instock' || ! $product->is_type('variable') || ! $product->get_manage_stock()) {
             return;
         }
 
-        $targetProductIds = [$productId];
-        $parentId = $product->get_parent_id();
-
-        if ($parentId > 0 && ! in_array($parentId, $targetProductIds, true)) {
-            $targetProductIds[] = $parentId;
-        }
-
-        $processedSubscriptions = [];
-
-        foreach ($targetProductIds as $targetProductId) {
-            foreach ($this->repository->findPendingByProduct($targetProductId) as $subscription) {
-                if (isset($processedSubscriptions[$subscription->id])) {
-                    continue;
-                }
-
-                $processedSubscriptions[$subscription->id] = true;
-
-                $subject = Formatter::interpolate(
-                    (string) ($this->getSettings()['notify_subject'] ?? __('Product back in stock - {product_name}', 'polski')),
-                    ['product_name' => $product->get_name()],
-                );
-
-                $message = sprintf(
-                    "%s\n\n%s\n%s",
-                    str_replace('{product_name}', $product->get_name(), (string) ($this->getSettings()['notify_intro_text'] ?? __('Product {product_name} is back in stock.', 'polski'))),
-                    get_permalink($targetProductId),
-                    (string) ($this->getSettings()['notify_outro_text'] ?? __('If you no longer wish to receive these messages, simply ignore this email.', 'polski')),
-                );
-
-                if (wp_mail($subscription->email, $subject, $message)) {
-                    $this->repository->markNotified($subscription->id);
-                }
+        foreach ($product->get_children() as $childId) {
+            $child = wc_get_product($childId);
+            if ($child instanceof \WC_Product_Variation && $child->get_manage_stock() === 'parent') {
+                $this->notifyVariation($childId, $stockStatus, $child);
             }
         }
     }
 
-    private function shouldRenderForProduct(\WC_Product $product): bool
+    public function notifyVariation(int $variationId, string $stockStatus, \WC_Product $variation): void
     {
-        if (! $this->isEnabled() || ! ($this->getSettings()['show_on_single'] ?? true)) {
-            return false;
-        }
+        // The engine links to get_permalink($id), which for a variation is
+        // not a public URL; point it at the product page with the variation
+        // preselected instead.
+        $link = static fn (string $url, \WP_Post $post): string => $post->ID === $variationId ? $variation->get_permalink() : $url;
 
-        return ! $product->is_in_stock() || $product->get_stock_status() === 'onbackorder';
+        add_filter('post_type_link', $link, 10, 2);
+        $this->engine->notifySubscribers($variationId, $stockStatus, $variation);
+        remove_filter('post_type_link', $link, 10);
+    }
+
+    public function isEnabled(): bool
+    {
+        return ModulesPage::isModuleEnabled('waitlist');
     }
 }

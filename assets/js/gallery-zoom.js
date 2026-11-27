@@ -18,7 +18,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    lightboxImage.src = img.currentSrc || img.src;
+    // WooCommerce puts the full-size file on the image and its link.
+    const link = img.closest('a');
+    lightboxImage.src = img.dataset.large_image || (link && link.href) || img.currentSrc || img.src;
     lightboxImage.alt = img.alt || '';
     lightbox.hidden = false;
     document.body.classList.add('polski-gallery-lightbox-open');
@@ -44,7 +46,14 @@ document.addEventListener('DOMContentLoaded', () => {
     lastFocused = null;
   };
 
-  document.querySelectorAll('.woocommerce-product-gallery__image img').forEach((img) => {
+  // WooCommerce 11.1+ swaps the gallery markup when a variation has its own
+  // gallery, so new images are enhanced again after core re-inits it.
+  const enhance = (root) => root.querySelectorAll('.woocommerce-product-gallery__image img').forEach((img) => {
+    if (img.dataset.polskiGalleryEnhanced) {
+      return;
+    }
+    img.dataset.polskiGalleryEnhanced = '1';
+
     if (config.enableZoom) {
       img.style.setProperty('--polski-gallery-zoom-scale', String(config.zoomScale || 1.45));
       img.classList.add('polski-gallery-zoomable');
@@ -62,7 +71,11 @@ document.addEventListener('DOMContentLoaded', () => {
         img.setAttribute('aria-label', config.triggerLabel);
       }
 
-      img.addEventListener('click', () => openLightbox(img));
+      img.addEventListener('click', (event) => {
+        // The image sits inside a link to the full-size file.
+        event.preventDefault();
+        openLightbox(img);
+      });
       img.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
           event.preventDefault();
@@ -71,6 +84,12 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
   });
+
+  enhance(document);
+
+  if (window.jQuery) {
+    window.jQuery(document.body).on('wc-product-gallery-after-init', (event, el) => enhance(el || document));
+  }
 
   document.addEventListener('click', (event) => {
     const close = event.target.closest('[data-polski-gallery-lightbox-close]');

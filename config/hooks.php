@@ -8,7 +8,9 @@ use Polski\Admin\CSVImportExport;
 use Polski\Admin\ModulesPage;
 use Polski\Admin\PostTypes;
 use Polski\Admin\ProductMetaBox;
+use Polski\Compatibility\CartFlowsCompat;
 use Polski\Compatibility\ElementorCompat;
+use Polski\Compatibility\GoogleCompat;
 use Polski\Hook\AdminHooks;
 use Polski\Hook\AIFeedHooks;
 use Polski\Hook\AIFeedLlmsTxtHooks;
@@ -19,7 +21,6 @@ use Polski\Hook\CartHooks;
 use Polski\Hook\CheckoutHooks;
 use Polski\Hook\OrderHooks;
 use Polski\Hook\LoopHooks;
-use Polski\Integration\IntegrationManager;
 use Polski\Rest\CheckboxController;
 use Polski\Rest\LegalPageController;
 use Polski\Rest\PageComplianceController;
@@ -95,6 +96,7 @@ return [
     \Polski\Admin\SetupWizard::class,
     PostTypes::class,
     ProductMetaBox::class,
+    \Polski\Invoice\InvoiceHooks::class,
     AdminNotes::class,
     CSVImportExport::class,
     \Polski\Admin\DeactivationHandler::class,
@@ -118,6 +120,9 @@ return [
     FeaturedVideoService::class,
     GalleryZoomService::class,
     ProductSliderService::class,
+    \Polski\Block\ModuleBlocks::class,
+    \Polski\Block\LegalPageBlocks::class,
+    \Polski\Block\ProductDataBlocks::class,
     WaitlistService::class,
     MinimumOrderService::class,
     ReviewRequestService::class,
@@ -155,10 +160,15 @@ return [
     \Polski\Service\CRAReadinessService::class,
     \Polski\Service\DPATrackerService::class,
     \Polski\Service\NipLookupService::class,
+    \Polski\Service\InPostShippingService::class,
     ProductHooks::class,
     \Polski\Hook\StructuredDataHooks::class,
+    \Polski\Hook\LocalBusinessHooks::class,
+    \Polski\Hook\DeliveryEstimateHooks::class,
     LoopHooks::class,
     CartHooks::class,
+    \Polski\Hook\AddressFormFieldDedupe::class,
+    \Polski\Service\ProductMarkingsService::class,
     CheckoutHooks::class,
     OrderHooks::class,
 
@@ -166,6 +176,17 @@ return [
     WithdrawalService::class,
     \Polski\Service\ReturnRequestService::class,
     \Polski\Service\WithdrawalOrderStatusService::class,
+
+    // System kaucyjny (Polish deposit return scheme).
+    \Polski\Service\DepositService::class,
+
+    // EU VAT ID validation against VIES.
+    \Polski\Service\ViesService::class,
+
+    // VAT margin scheme (procedura marzy, art. 120).
+    \Polski\Service\VatMarginService::class,
+    \Polski\Service\SplitPaymentService::class,
+    \Polski\Service\TaxDisplayService::class,
     \Polski\Service\GuestWithdrawalService::class,
     \Polski\Service\AnnexGeneratorService::class,
     \Polski\Service\WithdrawalExemptionService::class,
@@ -194,6 +215,10 @@ return [
 
     // AI Bridge: draft-only AI-assisted GPSR safety-text generator (REST routes).
     \Polski\Rest\AiGpsrDraftController::class,
+
+    // Block checkout / Store API: read-only product + cart data (Omnibus lowest
+    // price, unit price, delivery time) for the WC block cart/checkout.
+    \Polski\Block\StoreApi\ProductDataExtension::class,
 
     // Shortcodes.
     ShortcodeManager::class,
@@ -244,4 +269,20 @@ return [
 
     // Per-product DSA report widget.
     DSAProductReportHooks::class,
+
+    // KSeF 2.0: sending invoices to KSeF is a legal minimum, so it lives here. A Polski PRO
+    // that still carries its own copy (before PRO 2.0) keeps sending; this one stays off
+    // so no invoice goes to KSeF twice.
+    ...(class_exists('Polski\\Pro\\Invoice\\KSeF\\KSeFSyncService') ? [] : [
+        \Polski\KSeF\KSeFSyncService::class,
+        \Polski\KSeF\KSeFSettingsPage::class,
+        \Polski\KSeF\KSeFSiteHealth::class,
+        \Polski\KSeF\Admin\KSeFOrderBox::class,
+        \Polski\KSeF\Admin\KSeFOrderColumn::class,
+    ]),
+
+    // Third-party compatibility. Each class returns early unless its plugin is active.
+    ElementorCompat::class,
+    CartFlowsCompat::class,
+    GoogleCompat::class,
 ];

@@ -68,7 +68,7 @@ module.exports = window["wp"]["i18n"];
   \*******************************************************/
 (module) {
 
-module.exports = /*#__PURE__*/JSON.parse('{"name":"polski/product-slider","version":"1.10.0","title":"Polski Product Slider","description":"Dynamic merchandising slider for related, upsell, sale, and featured products.","category":"widgets","icon":"images-alt2","textdomain":"polski","apiVersion":3,"editorScript":"file:./index.js","attributes":{"productId":{"type":"number","default":0},"source":{"type":"string","default":"related"},"title":{"type":"string","default":""},"limit":{"type":"number","default":8},"showTitle":{"type":"boolean","default":true},"showPrice":{"type":"boolean","default":true},"showAddToCart":{"type":"boolean","default":true}}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"polski/product-slider","version":"1.54.1","title":"Polski Product Slider","description":"Dynamic merchandising slider for related, upsell, sale, and featured products.","category":"polski","icon":"images-alt2","textdomain":"polski","apiVersion":3,"editorScript":"file:./index.js","attributes":{"productId":{"type":"number","default":0},"source":{"type":"string","default":"related"},"title":{"type":"string","default":""},"limit":{"type":"number","default":8},"showTitle":{"type":"boolean","default":true},"showPrice":{"type":"boolean","default":true},"showAddToCart":{"type":"boolean","default":true}}}');
 
 /***/ }
 

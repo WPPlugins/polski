@@ -30,8 +30,17 @@ final class WithdrawalExemptionService implements HasHooks
     public const TERM_REASON_META = 'polski_withdrawal_exempt_reason';
     public const TERM_REASON_CUSTOM_META = 'polski_withdrawal_exempt_reason_custom';
 
+    /** Where both checkouts store the answer to the "service_waiver" legal checkbox. */
+    public const SERVICE_CONSENT_META = '_wc_other/polski/service_waiver';
+
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         // Category screens.
         add_action('product_cat_add_form_fields', [$this, 'renderAddTermFields']);
         add_action('product_cat_edit_form_fields', [$this, 'renderEditTermFields']);
@@ -59,8 +68,6 @@ final class WithdrawalExemptionService implements HasHooks
      */
     public function decorateRowsWithExemption(array $rows, \WC_Order $order): array
     {
-        unset($order);
-
         foreach ($rows as &$row) {
             $productId = (int) ($row['product_id'] ?? 0);
             if ($productId <= 0) {
@@ -72,7 +79,7 @@ final class WithdrawalExemptionService implements HasHooks
                 continue;
             }
 
-            if ($this->isProductExempt($product)) {
+            if ($this->isExemptInOrder($product, $order)) {
                 $row['is_exempt'] = true;
                 $row['exempt_reason'] = $this->getProductExemptionReason($product);
             }
@@ -106,6 +113,72 @@ final class WithdrawalExemptionService implements HasHooks
         }
 
         return false;
+    }
+
+    /**
+     * Whether the product is a service under art. 38 ust. 1 pkt 1 of the
+     * Consumer Rights Act (Directive 2011/83/EU Art. 16(a)): excluded with the
+     * Service reason. Checkout asks for the express request on these.
+     */
+    public function isServiceProduct(\WC_Product $product): bool
+    {
+        return $this->isProductExempt($product)
+            && $this->reasonCode($product) === WithdrawalExemptionReason::Service->value;
+    }
+
+    /**
+     * A service loses the right of withdrawal only once fully performed after
+     * the consumer's express prior request and acknowledgement (art. 38 ust. 1
+     * pkt 1, Dz.U. 2026 poz. 1244). Without the stored request it stays
+     * withdrawable, whatever the product says.
+     * ponytail: "completed" order status stands in for "fully performed"; add a
+     * per-item performed date if shops need partial performance.
+     */
+    private function isExemptInOrder(\WC_Product $product, \WC_Order $order): bool
+    {
+        if (! $this->isProductExempt($product)) {
+            return false;
+        }
+
+        if (! $this->isServiceProduct($product)) {
+            return true;
+        }
+
+        return $order->get_meta(self::SERVICE_CONSENT_META, true) === '1'
+            && $order->get_status() === 'completed';
+    }
+
+    /**
+     * The stored reason code, product (or its parent) first, then the first
+     * excluding category that names one.
+     */
+    private function reasonCode(\WC_Product $product): string
+    {
+        $parentId = $product->is_type('variation') ? $product->get_parent_id() : $product->get_id();
+        $code = (string) $product->get_meta(self::PRODUCT_REASON_META, true);
+
+        if ($code === '' && $parentId !== $product->get_id()) {
+            $parent = wc_get_product($parentId);
+            $code = $parent instanceof \WC_Product ? (string) $parent->get_meta(self::PRODUCT_REASON_META, true) : '';
+        }
+
+        if ($code !== '') {
+            return $code;
+        }
+
+        $terms = wp_get_post_terms($parentId, 'product_cat', ['fields' => 'ids']);
+
+        foreach (is_array($terms) ? $terms : [] as $termId) {
+            if (get_term_meta((int) $termId, self::TERM_META, true) === 'yes') {
+                $code = (string) get_term_meta((int) $termId, self::TERM_REASON_META, true);
+
+                if ($code !== '') {
+                    return $code;
+                }
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -163,7 +236,7 @@ final class WithdrawalExemptionService implements HasHooks
             if (! $product instanceof \WC_Product) {
                 continue;
             }
-            if (! $this->isProductExempt($product)) {
+            if (! $this->isExemptInOrder($product, $order)) {
                 $hasNonExempt = true;
                 break;
             }
@@ -182,21 +255,21 @@ final class WithdrawalExemptionService implements HasHooks
         <div class="form-field">
             <label for="polski_withdrawal_exempt">
                 <input type="checkbox" id="polski_withdrawal_exempt" name="polski_withdrawal_exempt" value="yes">
-                <?php esc_html_e('Wyklucz produkty z tej kategorii z prawa odstąpienia', 'polski'); ?>
+                <?php esc_html_e('Exclude products in this category from the right of withdrawal', 'polski'); ?>
             </label>
-            <p class="description"><?php esc_html_e('Zastosuj, gdy wszystkie produkty w kategorii spełniają wyjątek z Art. 38 Ustawy o prawach konsumenta.', 'polski'); ?></p>
+            <p class="description"><?php esc_html_e('Use this when every product in the category meets an exception under Article 38 of the Consumer Rights Act.', 'polski'); ?></p>
         </div>
         <div class="form-field">
-            <label for="polski_withdrawal_exempt_reason"><?php esc_html_e('Podstawa wyłączenia', 'polski'); ?></label>
+            <label for="polski_withdrawal_exempt_reason"><?php esc_html_e('Grounds for the exclusion', 'polski'); ?></label>
             <select id="polski_withdrawal_exempt_reason" name="polski_withdrawal_exempt_reason">
-                <option value=""><?php esc_html_e('- wybierz -', 'polski'); ?></option>
+                <option value=""><?php esc_html_e('- choose -', 'polski'); ?></option>
                 <?php foreach (WithdrawalExemptionReason::choices() as $choice) : ?>
                     <option value="<?php echo esc_attr($choice['value']); ?>"><?php echo esc_html($choice['label']); ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
         <div class="form-field">
-            <label for="polski_withdrawal_exempt_reason_custom"><?php esc_html_e('Własne uzasadnienie (jeśli wybrano „Inne")', 'polski'); ?></label>
+            <label for="polski_withdrawal_exempt_reason_custom"><?php esc_html_e('Custom reason (if "Other" is selected)', 'polski'); ?></label>
             <input type="text" id="polski_withdrawal_exempt_reason_custom" name="polski_withdrawal_exempt_reason_custom" value="">
         </div>
         <?php
@@ -212,20 +285,20 @@ final class WithdrawalExemptionService implements HasHooks
         $custom = (string) get_term_meta($term->term_id, self::TERM_REASON_CUSTOM_META, true);
         ?>
         <tr class="form-field">
-            <th scope="row"><label for="polski_withdrawal_exempt"><?php esc_html_e('Prawo odstąpienia', 'polski'); ?></label></th>
+            <th scope="row"><label for="polski_withdrawal_exempt"><?php esc_html_e('Right of withdrawal', 'polski'); ?></label></th>
             <td>
                 <label>
                     <input type="checkbox" id="polski_withdrawal_exempt" name="polski_withdrawal_exempt" value="yes" <?php checked($exempt); ?>>
-                    <?php esc_html_e('Wyklucz produkty z tej kategorii z prawa odstąpienia', 'polski'); ?>
+                    <?php esc_html_e('Exclude products in this category from the right of withdrawal', 'polski'); ?>
                 </label>
-                <p class="description"><?php esc_html_e('Zastosuj, gdy wszystkie produkty w kategorii spełniają wyjątek z Art. 38 Ustawy o prawach konsumenta.', 'polski'); ?></p>
+                <p class="description"><?php esc_html_e('Use this when every product in the category meets an exception under Article 38 of the Consumer Rights Act.', 'polski'); ?></p>
             </td>
         </tr>
         <tr class="form-field">
-            <th scope="row"><label for="polski_withdrawal_exempt_reason"><?php esc_html_e('Podstawa wyłączenia', 'polski'); ?></label></th>
+            <th scope="row"><label for="polski_withdrawal_exempt_reason"><?php esc_html_e('Grounds for the exclusion', 'polski'); ?></label></th>
             <td>
                 <select id="polski_withdrawal_exempt_reason" name="polski_withdrawal_exempt_reason">
-                    <option value=""><?php esc_html_e('- wybierz -', 'polski'); ?></option>
+                    <option value=""><?php esc_html_e('- choose -', 'polski'); ?></option>
                     <?php foreach (WithdrawalExemptionReason::choices() as $choice) : ?>
                         <option value="<?php echo esc_attr($choice['value']); ?>" <?php selected($reason, $choice['value']); ?>>
                             <?php echo esc_html($choice['label']); ?>
@@ -235,10 +308,10 @@ final class WithdrawalExemptionService implements HasHooks
             </td>
         </tr>
         <tr class="form-field">
-            <th scope="row"><label for="polski_withdrawal_exempt_reason_custom"><?php esc_html_e('Własne uzasadnienie', 'polski'); ?></label></th>
+            <th scope="row"><label for="polski_withdrawal_exempt_reason_custom"><?php esc_html_e('Custom reason', 'polski'); ?></label></th>
             <td>
                 <input type="text" id="polski_withdrawal_exempt_reason_custom" name="polski_withdrawal_exempt_reason_custom" value="<?php echo esc_attr($custom); ?>" class="regular-text">
-                <p class="description"><?php esc_html_e('Używane tylko, jeśli wybrano „Inne".', 'polski'); ?></p>
+                <p class="description"><?php esc_html_e('Used only if "Other" is selected.', 'polski'); ?></p>
             </td>
         </tr>
         <?php

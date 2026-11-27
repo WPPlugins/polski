@@ -10,18 +10,45 @@ use Polski\Contract\HasHooks;
 /**
  * Registers the dedicated order statuses that track withdrawal lifecycle.
  *
- * - `wc-withdrawal-requested`: customer (or admin) filed a withdrawal request.
- * - `wc-withdrawal-partial`:   at least one item refunded, items still remain.
- * - `wc-withdrawal-completed`: all withdrawn items refunded, processing finished.
+ * - `wc-withdrawal-req`:  customer (or admin) filed a withdrawal request.
+ * - `wc-withdrawal-part`: at least one item refunded, items still remain.
+ * - `wc-withdrawal-done`: all withdrawn items refunded, processing finished.
+ *
+ * The slugs are abbreviated because an order status is stored in a
+ * `varchar(20)` column, `wp_posts.post_status` on legacy storage and
+ * `wp_wc_orders.status` under HPOS. A longer key is silently truncated on
+ * write, so the order ends up carrying a status nobody registered: it drops
+ * out of the WooCommerce order list, which builds its "All" view from
+ * `array_intersect(array_keys(wc_get_order_statuses()), get_post_stati(...))`,
+ * while still opening fine by direct URL. Keep every slug at 20 characters or
+ * fewer, including the `wc-` prefix. {@see self::MAX_STATUS_LENGTH}
  */
 final class WithdrawalOrderStatusService implements HasHooks
 {
-    public const STATUS_REQUESTED = 'wc-withdrawal-requested';
-    public const STATUS_PARTIAL = 'wc-withdrawal-partial';
-    public const STATUS_COMPLETED = 'wc-withdrawal-completed';
+    public const STATUS_REQUESTED = 'wc-withdrawal-req';
+    public const STATUS_PARTIAL = 'wc-withdrawal-part';
+    public const STATUS_COMPLETED = 'wc-withdrawal-done';
+
+    /**
+     * Storage limit of the order status column on both supported schemas.
+     */
+    public const MAX_STATUS_LENGTH = 20;
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            // Orders already in a withdrawal status must stay listed and keep
+            // their status in the edit screen, or they vanish from Orders > All
+            // and My Account and a save silently resets them. Only statuses
+            // still in use are kept, so a store that never used them sees none.
+            add_action('init', [$this, 'registerStatuses']);
+            add_filter('wc_order_statuses', [$this, 'addToStatusList']);
+
+            return;
+        }
+
         add_action('init', [$this, 'registerStatuses']);
         add_filter('wc_order_statuses', [$this, 'addToStatusList']);
         add_filter('woocommerce_order_is_paid_statuses', [$this, 'treatAsPaid']);
@@ -48,11 +75,15 @@ final class WithdrawalOrderStatusService implements HasHooks
     }
 
     /**
-     * @param array<string, string> $statuses
-     * @return array<string, string>
+     * @param array<string, string>|mixed $statuses
+     * @return array<string, string>|mixed
      */
-    public function addToStatusList(array $statuses): array
+    public function addToStatusList(mixed $statuses): mixed
     {
+        if (! is_array($statuses)) {
+            return $statuses;
+        }
+
         $injected = [];
 
         foreach ($statuses as $key => $value) {
@@ -80,11 +111,15 @@ final class WithdrawalOrderStatusService implements HasHooks
      * Treat partial/completed withdrawals as "paid" for reporting and refund permissions -
      * the original payment was successful; refund accounting is separate.
      *
-     * @param list<string> $statuses
-     * @return list<string>
+     * @param list<string>|mixed $statuses
+     * @return list<string>|mixed
      */
-    public function treatAsPaid(array $statuses): array
+    public function treatAsPaid(mixed $statuses): mixed
     {
+        if (! is_array($statuses)) {
+            return $statuses;
+        }
+
         if (! in_array(self::statusKey(self::STATUS_PARTIAL), $statuses, true)) {
             $statuses[] = self::statusKey(self::STATUS_PARTIAL);
         }
@@ -93,11 +128,15 @@ final class WithdrawalOrderStatusService implements HasHooks
     }
 
     /**
-     * @param list<string> $statuses
-     * @return list<string>
+     * @param list<string>|mixed $statuses
+     * @return list<string>|mixed
      */
-    public function includeInReports(array $statuses): array
+    public function includeInReports(mixed $statuses): mixed
     {
+        if (! is_array($statuses)) {
+            return $statuses;
+        }
+
         foreach ($this->definitions() as $slug => $_config) {
             $key = self::statusKey($slug);
             if (! in_array($key, $statuses, true)) {
@@ -160,6 +199,59 @@ final class WithdrawalOrderStatusService implements HasHooks
      * @return array<string, array{label: string, background: string, color: string}>
      */
     private function definitions(): array
+    {
+        $all = $this->allDefinitions();
+
+        if (\Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return $all;
+        }
+
+        return array_intersect_key($all, array_flip($this->statusesInUse()));
+    }
+
+    /**
+     * Withdrawal statuses that at least one order still carries.
+     *
+     * @return list<string>
+     */
+    private function statusesInUse(): array
+    {
+        static $inUse = null;
+
+        if ($inUse !== null) {
+            return $inUse;
+        }
+
+        global $wpdb;
+        $hpos = class_exists(\Automattic\WooCommerce\Utilities\OrderUtil::class)
+            && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- once per request, only while the module is off.
+        $found = $hpos
+            ? $wpdb->get_col($wpdb->prepare(
+                'SELECT DISTINCT status FROM %i WHERE status IN (%s, %s, %s)',
+                $wpdb->prefix . 'wc_orders',
+                self::STATUS_REQUESTED,
+                self::STATUS_PARTIAL,
+                self::STATUS_COMPLETED,
+            ))
+            : $wpdb->get_col($wpdb->prepare(
+                "SELECT DISTINCT post_status FROM {$wpdb->posts} WHERE post_type = 'shop_order' AND post_status IN (%s, %s, %s)",
+                self::STATUS_REQUESTED,
+                self::STATUS_PARTIAL,
+                self::STATUS_COMPLETED,
+            ));
+        // phpcs:enable
+
+        $inUse = array_values(array_map('strval', (array) $found));
+
+        return $inUse;
+    }
+
+    /**
+     * @return array<string, array{label: string, background: string, color: string}>
+     */
+    private function allDefinitions(): array
     {
         return [
             self::STATUS_REQUESTED => [

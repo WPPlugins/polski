@@ -124,6 +124,97 @@ final class SiteAuditService implements HasHooks
             $this->checkStaleSaleDates(),
             $this->checkMisleadingFromPrice(),
             $this->checkFakeLowStockThreshold(),
+            // Third parties and accessibility, from the legal WWW checklist.
+            $this->checkAvatarDataSharing(),
+            $this->checkAccessibilityStatement(),
+        ];
+    }
+
+    /**
+     * Gravatar turns every commenter's email address into a request to a
+     * third-country service, on every page view that shows an avatar. It is on
+     * by default in WordPress, so shops that never enabled it are sharing data
+     * they do not know about, and a shop with comments closed everywhere is
+     * sharing it for no feature at all.
+     *
+     * @return array{status: string, label: string, detail: string}
+     */
+    private function checkAvatarDataSharing(): array
+    {
+        $label = __('Avatars shared with a third party (Gravatar)', 'polski');
+
+        if (! (bool) get_option('show_avatars')) {
+            return [
+                'status' => self::STATUS_PASS,
+                'label' => $label,
+                'detail' => __('Avatars are off, so no commenter email hashes are sent to Gravatar.', 'polski'),
+            ];
+        }
+
+        $commentsOpen = get_default_comment_status('post') === 'open';
+
+        if (! $commentsOpen) {
+            return [
+                'status' => self::STATUS_FAIL,
+                'label' => $label,
+                'detail' => __('Avatars are on while new comments are closed by default, so the shop sends email hashes to Gravatar (Automattic, US) for a feature it does not use. Turn avatars off under Settings > Discussion, or name Gravatar in the privacy policy as a recipient.', 'polski'),
+            ];
+        }
+
+        return [
+            'status' => self::STATUS_WARNING,
+            'label' => $label,
+            'detail' => __('Avatars are on. Every avatar sends a hash of the commenter email to Gravatar (Automattic, US). Keep it only if you need it, and name it in the privacy policy as a recipient.', 'polski'),
+        ];
+    }
+
+    /**
+     * The European Accessibility Act applies to e-commerce from 28 June 2025
+     * and requires the trader to publish, in an accessible way, how the service
+     * meets the accessibility requirements. A published statement is the
+     * cheapest evidence that anyone looked at it at all.
+     *
+     * @return array{status: string, label: string, detail: string}
+     */
+    private function checkAccessibilityStatement(): array
+    {
+        $label = __('Accessibility statement (EAA)', 'polski');
+
+        $needles = ['dostepnosc', 'dostępnoś', 'accessibility'];
+
+        $pages = get_posts([
+            'post_type' => 'page',
+            'post_status' => 'publish',
+            'numberposts' => 200,
+            'fields' => 'ids',
+            'no_found_rows' => true,
+        ]);
+
+        foreach ($pages as $pageId) {
+            $slug = get_post_field('post_name', $pageId);
+            $haystack = mb_strtolower(
+                get_the_title($pageId) . ' ' . (is_string($slug) ? $slug : ''),
+            );
+
+            foreach ($needles as $needle) {
+                if (str_contains($haystack, $needle)) {
+                    return [
+                        'status' => self::STATUS_PASS,
+                        'label' => $label,
+                        'detail' => sprintf(
+                            /* translators: %s: page title */
+                            __('Found a published accessibility page: "%s".', 'polski'),
+                            (string) get_the_title($pageId),
+                        ),
+                    ];
+                }
+            }
+        }
+
+        return [
+            'status' => self::STATUS_WARNING,
+            'label' => $label,
+            'detail' => __('No published accessibility statement found. Since 28 June 2025 the European Accessibility Act covers online shops: publish how the shop meets the accessibility requirements, what is not yet accessible and how to report a problem.', 'polski'),
         ];
     }
 
@@ -152,7 +243,7 @@ final class SiteAuditService implements HasHooks
             return [
                 'status' => self::STATUS_FAIL,
                 'label' => $label,
-                'detail' => __('Guest checkout is disabled AND login is required - customers are forced to create an account. EU Directive 2023/2673 considers this a dark pattern unless justified (e.g. B2B). Enable guest checkout under WooCommerce > Settings > Accounts.', 'polski'),
+                'detail' => __('Guest checkout is disabled AND login is required - customers are forced to create an account, which puts off buyers and collects more data than an order needs. Enable guest checkout under WooCommerce > Settings > Accounts.', 'polski'),
             ];
         }
 
@@ -504,30 +595,40 @@ final class SiteAuditService implements HasHooks
     private function checkPreCheckedBoxes(): array
     {
         $label = __('Pre-checked checkboxes (dark pattern)', 'polski');
-        $checkoutSettings = get_option('polski_checkout', []);
 
-        if (! is_array($checkoutSettings)) {
-            $checkoutSettings = [];
+        // Polski's own legal checkboxes always render unticked. The checkout
+        // boxes that can be pre-ticked are WooCommerce's, through these filters,
+        // which only the classic checkout templates read. The block checkout
+        // ignores them and never pre-ticks a box.
+        $preCheckedBoxes = [];
+        $classicCheckout = ! (
+            class_exists(\Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils::class)
+            && \Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils::is_checkout_block_default()
+        );
+
+        // Same conditions as WooCommerce's checkout/terms.php: the terms box only
+        // renders when shown (Legal checkboxes removes it) and a terms page is set.
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filters.
+        $termsRendered = $classicCheckout
+            && apply_filters('woocommerce_checkout_show_terms', true)
+            && function_exists('wc_terms_and_conditions_checkbox_enabled')
+            && wc_terms_and_conditions_checkbox_enabled();
+
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filter.
+        if ($termsRendered && apply_filters('woocommerce_terms_is_checked_default', false) === true) {
+            $preCheckedBoxes[] = 'terms';
         }
 
-        $checkboxKeys = [
-            'terms_checkbox',
-            'privacy_checkbox',
-            'withdrawal_checkbox',
-            'digital_waiver_checkbox',
-            'parcel_delivery_checkbox',
-            'review_reminder_checkbox',
-            'marketing_checkbox',
-        ];
+        // Same conditions as WooCommerce's checkout/form-billing.php: the box only
+        // renders when checkout registration is on and guest checkout is allowed.
+        $checkout = $classicCheckout && function_exists('WC') ? WC()->checkout() : null;
+        $createAccountRendered = $checkout !== null
+            && $checkout->is_registration_enabled()
+            && ! $checkout->is_registration_required();
 
-        $preCheckedBoxes = [];
-
-        foreach ($checkboxKeys as $checkboxKey) {
-            $checkedKey = $checkboxKey . '_checked';
-
-            if (! empty($checkoutSettings[$checkedKey])) {
-                $preCheckedBoxes[] = $checkboxKey;
-            }
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce core filter.
+        if ($createAccountRendered && apply_filters('woocommerce_create_account_default_checked', false) === true) {
+            $preCheckedBoxes[] = 'createaccount';
         }
 
         if (count($preCheckedBoxes) === 0) {
@@ -563,10 +664,22 @@ final class SiteAuditService implements HasHooks
             $checkoutSettings = [];
         }
 
-        $buttonText = $checkoutSettings['order_button_text'] ?? '';
+        if (! ModulesPage::isModuleEnabled('checkout_button')) {
+            return [
+                'status' => self::STATUS_WARNING,
+                'label'  => $label,
+                'detail' => __('Button text is not configured. Default WooCommerce setting might lack required payment info.', 'polski'),
+            ];
+        }
+
+        // Empty means CheckoutHooks prints the translated statutory wording.
+        $buttonText = (string) ($checkoutSettings['order_button_text'] ?? '');
+        if ($buttonText === '') {
+            $buttonText = __('Order with an obligation to pay', 'polski');
+        }
         $buttonTextLower = mb_strtolower((string) $buttonText);
 
-        $requiredPhrases = ['pay', 'payment', 'oplacam', 'platnosc', 'zaplac', 'obowiazkiem zaplaty'];
+        $requiredPhrases = ['pay', 'payment', 'oplacam', 'platnosc', 'zaplac', 'obowiazkiem zaplaty', 'opłacam', 'płatność', 'zapłac', 'zapłaty'];
 
         foreach ($requiredPhrases as $phrase) {
             if (mb_strpos($buttonTextLower, $phrase) !== false) {
@@ -580,14 +693,6 @@ final class SiteAuditService implements HasHooks
                     ),
                 ];
             }
-        }
-
-        if (empty($buttonText)) {
-            return [
-                'status' => self::STATUS_WARNING,
-                'label'  => $label,
-                'detail' => __('Button text is not configured. Default WooCommerce setting might lack required payment info.', 'polski'),
-            ];
         }
 
         return [
@@ -643,9 +748,9 @@ final class SiteAuditService implements HasHooks
         }
 
         return [
-            'status' => self::STATUS_FAIL,
+            'status' => self::STATUS_WARNING,
             'label'  => $label,
-            'detail' => __('Legal checkboxes module is disabled. The shop might not collect required GDPR consents.', 'polski'),
+            'detail' => __('Legal checkboxes module is disabled. Order data rests on GDPR art. 6(1)(b) and needs no consent; only optional processing such as marketing does, so check how you collect that.', 'polski'),
         ];
     }
 
@@ -741,7 +846,7 @@ final class SiteAuditService implements HasHooks
         return [
             'status' => self::STATUS_WARNING,
             'label'  => $label,
-            'detail' => __('DSA module is disabled. Marketplaces or shops with sponsored content should have a notice-and-action procedure.', 'polski'),
+            'detail' => __('DSA module is disabled. Relevant if your shop hosts third-party content (marketplace sellers, reviews): Article 16 of the DSA asks hosting providers for a notice-and-action procedure.', 'polski'),
         ];
     }
 
@@ -778,7 +883,10 @@ final class SiteAuditService implements HasHooks
     {
         $label = __('Environmental claims (anti-greenwashing)', 'polski');
 
-        if (ModulesPage::isModuleEnabled('anti_greenwashing')) {
+        // The module id is green_claims. 'anti_greenwashing' matches no entry in
+        // ModulesPage, so this check was always false and the audit reported a
+        // warning even on stores that had the module switched on.
+        if (ModulesPage::isModuleEnabled('green_claims')) {
             return [
                 'status' => self::STATUS_PASS,
                 'label'  => $label,

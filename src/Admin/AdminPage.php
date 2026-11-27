@@ -23,23 +23,86 @@ final class AdminPage implements Bootable, HasHooks
     private const ADMIN_FEEDBACK_ACTION = 'polski_submit_admin_feedback';
     private const MAX_ADMIN_FEEDBACK_ENTRIES = 100;
 
+    private ?ProUpsell $proUpsell = null;
+
     public function boot(): void
     {
+    }
+
+    private function proUpsell(): ProUpsell
+    {
+        return $this->proUpsell ??= new ProUpsell();
     }
 
     public function registerHooks(): void
     {
         add_action('admin_menu', [$this, 'addMenuPage'], 1);
+        add_action('admin_menu', [$this, 'tuckMenuItems'], 9999);
+        // Extension settings screens print the shared tab bar with do_action('polski/admin/settings_nav', $slug).
+        add_action('polski/admin/settings_nav', [self::class, 'settingsNav']);
+        add_action('admin_head', [$this, 'hideTuckedMenuItems']);
+        add_filter('submenu_file', [$this, 'highlightTucked']);
+        $this->proUpsell()->registerHooks();
         add_filter('submenu_file', [$this, 'highlightPolskiShellSubmenu'], 10, 2);
+        add_action('admin_init', [$this, 'fillHiddenPageTitle']);
         add_action('admin_enqueue_scripts', [$this, 'enqueueAssets']);
         add_action('admin_enqueue_scripts', [$this, 'enqueueMenuIconStyle']);
         add_action('admin_post_polski_generate_legal_pages', [$this, 'handleGenerateLegalPages']);
         add_action('admin_post_polski_complete_wizard', [$this, 'handleWizardCompletion']);
-        add_action('admin_post_polski_save_module_settings', [$this, 'handleModuleSettingsSave']);
         add_action('admin_post_' . self::ADMIN_FEEDBACK_ACTION, [$this, 'handleAdminFeedbackSubmit']);
+        add_action('admin_init', [$this, 'setHiddenPageTitle']);
 
         // "Settings" link on plugins page.
         add_filter('plugin_action_links_' . plugin_basename(PLUGIN_FILE), [$this, 'addPluginActionLinks']);
+
+        // Display-only flourish: show a Polish flag on the Polski row in the
+        // wp-admin plugins list. This intentionally leaves the canonical
+        // "Plugin Name:" header in polski.php untouched, so the wordpress.org
+        // listing stays clean. The filter only fires in wp-admin.
+        add_filter('all_plugins', [$this, 'decoratePluginsListName']);
+    }
+
+    /**
+     * Our screens registered with an empty parent (reachable from Reports &
+     * Tools, not the menu) get no title from core: an empty <title> and a
+     * strip_tags(null) deprecation in admin-header.php. Take it from the
+     * registration instead.
+     */
+    public function setHiddenPageTitle(): void
+    {
+        global $title, $submenu, $plugin_page;
+
+        if (! empty($title) || ! is_string($plugin_page) || ! str_starts_with($plugin_page, 'polski')) {
+            return;
+        }
+
+        foreach ((array) ($submenu[''] ?? []) as $item) {
+            if (($item[2] ?? '') === $plugin_page && isset($item[3])) {
+                $title = (string) $item[3]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- core leaves it null for hidden pages.
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * Prepend a Polish flag emoji to the Polski entry's displayed name in the
+     * wp-admin plugins list. Strictly scoped to this plugin's own basename so
+     * no other plugin is affected, and display-only (the wordpress.org
+     * "Plugin Name:" header is never modified).
+     *
+     * @param array<string, array<string, mixed>> $plugins
+     * @return array<string, array<string, mixed>>
+     */
+    public function decoratePluginsListName(array $plugins): array
+    {
+        $basename = plugin_basename(PLUGIN_FILE);
+
+        if (isset($plugins[$basename]['Name']) && is_string($plugins[$basename]['Name'])) {
+            $plugins[$basename]['Name'] = '🇵🇱 ' . $plugins[$basename]['Name'];
+        }
+
+        return $plugins;
     }
 
     /**
@@ -50,13 +113,28 @@ final class AdminPage implements Bootable, HasHooks
      */
     public function addPluginActionLinks(array $links): array
     {
-        $settingsLink = sprintf(
-            '<a href="%s">%s</a>',
-            esc_url(admin_url('admin.php?page=' . self::PAGE_SLUG . '&tab=modules')),
-            esc_html__('Settings', 'polski'),
-        );
+        // Each module screen exists only while its module is on, so each link
+        // repeats the check the screen's own registerHooks() makes.
+        $screens = ['admin.php?page=' . self::PAGE_SLUG . '&tab=modules' => __('Modules', 'polski')];
+        if ($this->hasModuleSettings()) {
+            $screens['admin.php?page=polski-settings'] = __('Settings', 'polski');
+        }
+        $screens['admin.php?page=' . self::PAGE_SLUG . '-reports'] = __('Reports & Tools', 'polski');
+        if (ModulesPage::isModuleEnabled('withdrawal')) {
+            $screens['admin.php?page=polski-withdrawals'] = __('Withdrawals', 'polski');
+        }
+        if (ModulesPage::isModuleEnabled('returns_rma')) {
+            $screens['admin.php?page=polski-returns'] = __('Returns & complaints', 'polski');
+        }
+        if (ModulesPage::isModuleEnabled('custom_checkout_fields')) {
+            $screens['admin.php?page=polski-checkout-fields'] = __('Checkout Fields', 'polski');
+        }
 
-        array_unshift($links, $settingsLink);
+        $ours = [];
+        foreach ($screens as $path => $label) {
+            $ours[] = sprintf('<a href="%s">%s</a>', esc_url(admin_url($path)), esc_html($label));
+        }
+        array_unshift($links, ...$ours);
 
         return $links;
     }
@@ -122,14 +200,16 @@ final class AdminPage implements Bootable, HasHooks
         $legalPages = \Polski\Plugin::instance()->container()->get(\Polski\Service\LegalPageService::class);
         $legalPages->createDefaultPages();
 
-        wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE_SLUG . '&polski_pages_generated=1'));
+        // No success message when the module is off: nothing was generated.
+        $done = ModulesPage::isModuleEnabled('legal_pages') ? '&polski_pages_generated=1' : '';
+        wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE_SLUG . $done));
         exit;
     }
 
     public function handleWizardCompletion(): void
     {
         if (! current_user_can(self::CAPABILITY)) {
-            wp_die(esc_html__('Brak uprawnień.', 'polski'));
+            wp_die(esc_html__('You do not have permission.', 'polski'));
         }
 
         check_admin_referer('polski_complete_wizard', '_polski_wizard_nonce');
@@ -164,52 +244,6 @@ final class AdminPage implements Bootable, HasHooks
         }
 
         wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE_SLUG));
-        exit;
-    }
-
-    /**
-     * Save settings submitted from a single module's dedicated settings page.
-     */
-    public function handleModuleSettingsSave(): void
-    {
-        if (! current_user_can(self::CAPABILITY)) {
-            wp_die(esc_html__('Brak uprawnień.', 'polski'));
-        }
-
-        check_admin_referer('polski_save_module_settings', '_polski_module_nonce');
-
-        $moduleId = isset($_POST['module_id']) ? sanitize_text_field((string) wp_unslash($_POST['module_id'])) : '';
-        $groupSlug = isset($_POST['group_slug']) ? sanitize_text_field((string) wp_unslash($_POST['group_slug'])) : '';
-        $postSettings = isset($_POST['polski_setting']) ? wp_unslash($_POST['polski_setting']) : []; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- individual values sanitized below
-
-        if (is_array($postSettings)) {
-            foreach ($postSettings as $optionName => $fields) {
-                if (! is_array($fields)) {
-                    continue;
-                }
-
-                $optionName = sanitize_text_field($optionName);
-                $current = get_option($optionName, []);
-
-                if (! is_array($current)) {
-                    $current = [];
-                }
-
-                foreach ($fields as $key => $value) {
-                    $current[sanitize_text_field($key)] = sanitize_text_field($value);
-                }
-
-                update_option($optionName, $current);
-            }
-        }
-
-        $redirectUrl = $groupSlug !== ''
-            ? admin_url('admin.php?page=polski-settings&bucket=' . $groupSlug . '&saved=1&module=' . $moduleId)
-            : admin_url('admin.php?page=' . self::PAGE_SLUG . '&saved=1&module=' . $moduleId);
-        if ($moduleId !== '') {
-            $redirectUrl .= '#polski-module-' . $moduleId;
-        }
-        wp_safe_redirect($redirectUrl);
         exit;
     }
 
@@ -256,19 +290,7 @@ final class AdminPage implements Bootable, HasHooks
         // Single "Settings" page with one tab per MoSCoW bucket, instead of a
         // flat submenu item per bucket. Pencil links from the modules table point
         // to ?page=polski-settings&bucket=<key> so they always resolve.
-        $modulesPage = \Polski\Plugin::instance()->container()->get(\Polski\Admin\ModulesPage::class);
-
-        $hasAnySettings = false;
-        foreach ($modulesPage->getBucketedModules() as $bucket) {
-            foreach ($bucket['modules'] as $module) {
-                if (! empty($module['settings'])) {
-                    $hasAnySettings = true;
-                    break 2;
-                }
-            }
-        }
-
-        if ($hasAnySettings) {
+        if ($this->hasModuleSettings()) {
             add_submenu_page(
                 self::PAGE_SLUG,
                 __('Settings', 'polski'),
@@ -278,6 +300,24 @@ final class AdminPage implements Bootable, HasHooks
                 [$this, 'renderSettingsHubPage'],
             );
         }
+    }
+
+    /**
+     * Whether any module has a settings section, so the Settings hub exists.
+     */
+    private function hasModuleSettings(): bool
+    {
+        $modulesPage = \Polski\Plugin::instance()->container()->get(ModulesPage::class);
+
+        foreach ($modulesPage->getBucketedModules() as $bucket) {
+            foreach ($bucket['modules'] as $module) {
+                if (! empty($module['settings'])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -372,23 +412,18 @@ final class AdminPage implements Bootable, HasHooks
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Settings have been saved.', 'polski') . '</p></div>';
         }
 
-        echo '<nav class="nav-tab-wrapper" style="margin-top:12px;">';
+        $links = [];
         foreach ($tabs as $bucketKey => $tab) {
-            printf(
-                '<a href="%s" class="nav-tab%s">%s</a>',
-                esc_url(add_query_arg(
-                    ['page' => 'polski-settings', 'bucket' => $bucketKey],
-                    admin_url('admin.php'),
-                )),
-                $bucketKey === $active ? ' nav-tab-active' : '',
-                esc_html($tab['label']),
-            );
+            $links[$bucketKey] = ['label' => (string) $tab['label'], 'url' => add_query_arg(['page' => 'polski-settings', 'bucket' => $bucketKey], admin_url('admin.php'))];
         }
-        echo '</nav>';
+        self::settingsNav($active, $links);
 
         echo '<p style="margin:12px 0;"><a href="' . esc_url(admin_url('admin.php?page=' . self::PAGE_SLUG . '&tab=modules')) . '">&larr; ' . esc_html__('Back to modules', 'polski') . '</a></p>';
 
         $this->renderModuleSettingsFormsList($modulesPage, $tabs[$active]['modules'], $active);
+
+        // The Settings hub has no sidebar, so the promo goes under the forms.
+        $this->proUpsell()->aside();
 
         echo '</div>';
     }
@@ -400,26 +435,66 @@ final class AdminPage implements Bootable, HasHooks
      */
     private function renderModuleSettingsFormsList(ModulesPage $modulesPage, array $modules, string $groupSlug): void
     {
+        // Enabled modules first; switched-off ones fold away under one line, unless a link points at one of them.
+        $enabled = array_values(array_filter($modules, static fn (array $m): bool => ModulesPage::isModuleEnabled((string) $m['id'])));
+        $disabled = array_values(array_filter($modules, static fn (array $m): bool => ! ModulesPage::isModuleEnabled((string) $m['id'])));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only anchor target.
+        $target = isset($_GET['module']) ? sanitize_key((string) wp_unslash($_GET['module'])) : '';
+
+        $this->renderModuleSettingsCards($modulesPage, $enabled, $groupSlug);
+        if ($disabled !== []) {
+            printf(
+                '<details class="polski-disabled-modules" style="margin-top:20px;"%s><summary style="cursor:pointer;font-size:14px;padding:12px 0;">%s</summary>',
+                in_array($target, array_column($disabled, 'id'), true) ? ' open' : '',
+                /* translators: %d: number of switched-off modules */
+                esc_html(sprintf(_n('%d switched-off module', '%d switched-off modules', count($disabled), 'polski'), count($disabled))),
+            );
+            $this->renderModuleSettingsCards($modulesPage, $disabled, $groupSlug);
+            echo '</details>';
+        }
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $modules
+     */
+    private function renderModuleSettingsCards(ModulesPage $modulesPage, array $modules, string $groupSlug): void
+    {
         foreach ($modules as $module) {
             $moduleId = (string) $module['id'];
             $isEnabled = ModulesPage::isModuleEnabled($moduleId);
             $statusLabel = $isEnabled ? __('Enabled', 'polski') : __('Disabled', 'polski');
-            $statusColor = $isEnabled ? '#46b450' : '#d63638';
+            $statusColor = $isEnabled ? '#007017' : '#b32d2e';
 
             echo '<div id="polski-module-' . esc_attr($moduleId) . '" class="polski-module-settings-section" style="background:#fff; border:1px solid #ccd0d4; padding:20px; margin-top:20px;">';
             echo '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #eee;padding-bottom:10px;margin-bottom:12px;">';
-            echo '<h2 style="margin:0;">' . esc_html($module['name']) . '</h2>';
+            echo '<h2 style="margin:0;">' . esc_html($module['name']) . ' ' . ModulesPage::betaBadge($module) . '</h2>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in betaBadge().
             echo '<span style="font-size:12px;color:' . esc_attr($statusColor) . ';font-weight:600;">' . esc_html($statusLabel) . '</span>';
             echo '</div>';
-            echo '<p>' . esc_html($module['description']) . '</p>';
+            // The first sentence says what the module does; the details fold away.
+            $description = (string) $module['description'];
+            $split = preg_match('/^(.+?[.!?])\s+(.+)$/s', $description, $parts) === 1;
+            echo '<p style="font-size:14px;">' . esc_html($split ? $parts[1] : $description) . '</p>';
+            if ($split) {
+                echo '<details style="margin:-4px 0 12px;"><summary style="cursor:pointer;color:#2271b1;">' . esc_html__('How it works', 'polski') . '</summary><p>' . esc_html($parts[2]) . '</p></details>';
+            }
+            if (! empty($module['beta'])) {
+                echo '<p class="polski-beta-note">' . esc_html((string) $module['beta']) . '</p>';
+            }
 
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-            wp_nonce_field('polski_save_module_settings', '_polski_module_nonce');
+            wp_nonce_field('polski_save_module_' . $moduleId, '_polski_module_nonce_' . $moduleId);
             echo '<input type="hidden" name="action" value="polski_save_module_settings" />';
             echo '<input type="hidden" name="module_id" value="' . esc_attr($moduleId) . '" />';
             echo '<input type="hidden" name="group_slug" value="' . esc_attr($groupSlug) . '" />';
 
+            echo '<input type="hidden" name="module_enabled_present" value="1" />';
             echo '<table class="form-table" role="presentation"><tbody>';
+            printf(
+                '<tr><th scope="row"><label for="polski-module-enabled-%1$s">%2$s</label></th><td><input type="checkbox" id="polski-module-enabled-%1$s" name="module_enabled" value="1"%3$s /></td></tr>',
+                esc_attr($moduleId),
+                esc_html__('Module enabled', 'polski'),
+                checked($isEnabled, true, false),
+            );
 
             foreach ($module['settings'] as $field) {
                 $modulesPage->renderSettingsField($field, true);
@@ -459,7 +534,7 @@ final class AdminPage implements Bootable, HasHooks
         wp_enqueue_style(
             'polski-admin-menu-icon',
             plugins_url('assets/css/admin-menu-icon.css', PLUGIN_FILE),
-            ['polski-brand'],
+            [],
             \Polski\VERSION,
         );
     }
@@ -486,7 +561,7 @@ final class AdminPage implements Bootable, HasHooks
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         if (isset($_GET['polski_pages_generated'])) {
             echo '<div class="notice notice-success is-dismissible"><p>';
-            echo esc_html((string) ($generalSettings['admin_pages_generated_notice'] ?? __('Ready! We have generated draft legal pages for you. Please review, adjust, and publish them.', 'polski')));
+            echo esc_html((string) ($generalSettings['admin_pages_generated_notice'] ?? __('Ready! We have created empty draft legal pages for you. Fill in your own text, then publish them.', 'polski')));
             echo '</p></div>';
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -516,14 +591,26 @@ final class AdminPage implements Bootable, HasHooks
         echo '</nav>';
 
         if ($tab === 'dashboard') {
-            echo '<div class="polski-admin-shell__layout" style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start;">';
+            // The PRO promo runs on every Polski screen, never on a screen this
+            // plugin does not own: inside our own admin it is product
+            // information, on somebody else's it is a nag and Guideline 11
+            // treats it as one. Dashboard carries the full set; the other tabs
+            // get the compact aside only. All of it is behind
+            // ProUpsell::enabled(), so a licensed install sees none of it.
+            $this->proUpsell()->banner();
+            echo '<div class="polski-cols polski-admin-shell__layout">';
             echo '<div class="polski-admin-shell__main">';
             $this->renderDashboard();
             echo '</div>';
+            echo '<div class="polski-cols__side">';
             $this->renderHelpSidebar('dashboard');
+            $this->proUpsell()->aside();
             echo '</div>';
+            echo '</div>';
+            $this->proUpsell()->cards();
         } elseif ($tab === 'modules') {
             $this->renderModulesTab();
+            $this->proUpsell()->cards();
         } elseif ($tab === 'reports') {
             $this->renderReportsHubInner();
         } else {
@@ -560,6 +647,29 @@ final class AdminPage implements Bootable, HasHooks
     }
 
     /**
+     * WordPress looks up a page title through the parent menu, so a hidden
+     * page (empty parent) gets none: an empty <title> and a strip_tags(null)
+     * deprecation in admin-header.php. Fill it from the page's own title.
+     */
+    public function fillHiddenPageTitle(): void
+    {
+        global $title, $submenu, $plugin_page;
+
+        if (! empty($title) || ! is_string($plugin_page) || ! str_starts_with($plugin_page, 'polski')) {
+            return;
+        }
+
+        foreach ((array) ($submenu[''] ?? []) as $item) {
+            if (($item[2] ?? '') === $plugin_page) {
+                // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- the admin page title WordPress could not resolve.
+                $title = (string) ($item[3] ?? $item[0]);
+
+                return;
+            }
+        }
+    }
+
+    /**
      * Reports & tools content inside the unified shell (no duplicate wrap/h1).
      */
     private function renderReportsHubInner(): void
@@ -573,8 +683,10 @@ final class AdminPage implements Bootable, HasHooks
             echo '<div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start;">';
             echo '<div>';
             $this->renderReportsOverview();
+            $this->renderTuckedTools();
             echo '</div>';
             $this->renderHelpSidebar('reports');
+            $this->proUpsell()->aside();
             echo '</div>';
 
             return;
@@ -582,6 +694,22 @@ final class AdminPage implements Bootable, HasHooks
 
         echo '<div class="polski-reports-detail">';
         echo '<a href="' . esc_url(admin_url('admin.php?page=' . self::PAGE_SLUG . '&tab=reports')) . '" class="button" style="margin-bottom:20px;">&larr; ' . esc_html__('Back to reports', 'polski') . '</a>';
+
+        // Same gates as the overview cards: a switched-off module keeps its view closed by URL too.
+        $viewModules = [
+            'audit' => 'site_audit',
+            'dsa' => 'dsa_toolkit',
+            'incidents' => 'security_incidents',
+            'health' => 'store_health',
+            'dpa' => 'dpa_tracker',
+            'consent' => 'consent_manager',
+        ];
+
+        if (isset($viewModules[$view]) && ! ModulesPage::isModuleEnabled($viewModules[$view])) {
+            echo '<p class="description">' . esc_html__('This report needs its module enabled first (optional features are off by default).', 'polski') . '</p></div>';
+
+            return;
+        }
 
         switch ($view) {
             case 'audit':
@@ -700,58 +828,58 @@ final class AdminPage implements Bootable, HasHooks
         $reports = [
             [
                 'id' => 'audit',
-                'name' => __('Audyt zgodności', 'polski'),
-                'desc' => __('Automatyczna weryfikacja najczęstszych problemów prawnych w polskim eCommerce.', 'polski'),
+                'name' => __('Compliance audit', 'polski'),
+                'desc' => __('An automatic check of the most common legal problems in Polish ecommerce.', 'polski'),
                 'icon' => 'dashicons-search',
                 'module' => 'site_audit',
             ],
             [
                 'id' => 'dsa',
-                'name' => __('Raporty DSA', 'polski'),
-                'desc' => __('Zarządzanie zgłoszeniami naruszenia treści cyfrowych (Digital Services Act).', 'polski'),
+                'name' => __('DSA reports', 'polski'),
+                'desc' => __('Handling of content notices under the Digital Services Act.', 'polski'),
                 'icon' => 'dashicons-megaphone',
                 'module' => 'dsa_toolkit',
             ],
             [
                 'id' => 'incidents',
-                'name' => __('Logi incydentów', 'polski'),
-                'desc' => __('Rejestr problemów z bezpieczeństwem, wycieków danych i awarii infrastruktury.', 'polski'),
+                'name' => __('Incident log', 'polski'),
+                'desc' => __('A record of security problems, data breaches and infrastructure failures.', 'polski'),
                 'icon' => 'dashicons-shield',
                 'module' => 'security_incidents',
             ],
             [
                 'id' => 'health',
-                'name' => __('Kondycja sklepu', 'polski'),
-                'desc' => __('Ciągły monitoring błędów krytycznych, nieudanych płatności i anomalii sprzedaży, z alertami.', 'polski'),
+                'name' => __('Shop health', 'polski'),
+                'desc' => __('Continuous monitoring of fatal errors, failed payments and sales anomalies, with alerts.', 'polski'),
                 'icon' => 'dashicons-heart',
                 'module' => 'store_health',
             ],
             [
                 'id' => 'dpa',
-                'name' => __('Rejestr DPA (RODO)', 'polski'),
-                'desc' => __('Ewidencja umów powierzenia przetwarzania danych osobowych z podmiotami trzecimi.', 'polski'),
+                'name' => __('DPA registry (GDPR)', 'polski'),
+                'desc' => __('A register of data processing agreements with third parties.', 'polski'),
                 'icon' => 'dashicons-clipboard',
                 'module' => 'dpa_tracker',
             ],
             [
                 'id' => 'consent',
-                'name' => __('Rejestr zgód', 'polski'),
-                'desc' => __('Zapisane decyzje odwiedzających z baneru zgód, z eksportem CSV.', 'polski'),
+                'name' => __('Consent records', 'polski'),
+                'desc' => __('Stored visitor decisions from the consent banner, with CSV export.', 'polski'),
                 'icon' => 'dashicons-list-view',
                 'module' => 'consent_manager',
             ],
             [
                 'id' => 'withdrawals',
-                'name' => __('Odstąpienia', 'polski'),
-                'desc' => __('Wnioski o odstąpienie od umowy i zwroty: lista, rejestracja ręczna i ustawienia.', 'polski'),
+                'name' => __('Withdrawals', 'polski'),
+                'desc' => __('Withdrawal declarations and returns: the list, manual registration and the settings.', 'polski'),
                 'icon' => 'dashicons-undo',
-                'module' => null,
+                'module' => 'withdrawal',
                 'url' => admin_url('admin.php?page=polski-withdrawals'),
             ],
             [
                 'id' => 'cra_incidents',
-                'name' => __('Incydenty CRA', 'polski'),
-                'desc' => __('Rejestr podatności, naruszeń i awarii na potrzeby Cyber Resilience Act, ze statusami i eksportem CSV.', 'polski'),
+                'name' => __('CRA incidents', 'polski'),
+                'desc' => __('A log of vulnerabilities, breaches and failures, with statuses and CSV export. CRA duties bind manufacturers, not shops.', 'polski'),
                 'icon' => 'dashicons-shield-alt',
                 'module' => 'cra_readiness',
                 'url' => admin_url('admin.php?page=polski-cra-incidents'),
@@ -759,23 +887,23 @@ final class AdminPage implements Bootable, HasHooks
             [
                 'id' => 'sbom',
                 'name' => __('SBOM', 'polski'),
-                'desc' => __('Zestawienie komponentów oprogramowania (Software Bill of Materials) na potrzeby CRA.', 'polski'),
+                'desc' => __('A software bill of materials. Manufacturers draw one up under the CRA; it is not a shop duty.', 'polski'),
                 'icon' => 'dashicons-media-code',
                 'module' => 'sbom',
                 'url' => admin_url('admin.php?page=polski-sbom'),
             ],
             [
                 'id' => 'complaint_template',
-                'name' => __('Szablon reklamacji', 'polski'),
-                'desc' => __('Generator i ustawienia szablonu reklamacji dla klientów.', 'polski'),
+                'name' => __('Complaint template', 'polski'),
+                'desc' => __('The complaint form template for customers, with its generator and settings.', 'polski'),
                 'icon' => 'dashicons-media-document',
                 'module' => 'complaint_template',
                 'url' => admin_url('admin.php?page=polski-complaint-template'),
             ],
             [
                 'id' => 'rodo_training',
-                'name' => __('Szkolenia RODO', 'polski'),
-                'desc' => __('Materiały szkoleniowe RODO dla zespołu sklepu.', 'polski'),
+                'name' => __('GDPR training', 'polski'),
+                'desc' => __('GDPR training material for the shop team.', 'polski'),
                 'icon' => 'dashicons-welcome-learn-more',
                 'module' => 'rodo_training_docs',
                 'url' => admin_url('admin.php?page=polski-rodo-training'),
@@ -791,11 +919,28 @@ final class AdminPage implements Bootable, HasHooks
 
         echo '<p>' . esc_html__('Select a report or tool to review your store setup status.', 'polski') . '</p>';
 
+        // Reports of switched-on modules first; the others fold away, as on the Settings tabs.
+        $on = array_values(array_filter($reports, static fn (array $r): bool => $r['module'] === null || ModulesPage::isModuleEnabled($r['module'])));
+        $off = array_values(array_filter($reports, static fn (array $r): bool => $r['module'] !== null && ! ModulesPage::isModuleEnabled($r['module'])));
+        $this->renderReportCards($on);
+        if ($off !== []) {
+            printf(
+                '<details style="margin-top:20px;"><summary style="cursor:pointer;font-size:14px;padding:12px 0;">%s</summary>',
+                /* translators: %d: number of reports whose module is switched off */
+                esc_html(sprintf(_n('%d report of a switched-off module', '%d reports of switched-off modules', count($off), 'polski'), count($off))),
+            );
+            $this->renderReportCards($off);
+            echo '</details>';
+        }
+    }
+
+    /** @param list<array<string, mixed>> $reports */
+    private function renderReportCards(array $reports): void
+    {
         echo '<div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:20px;margin-top:20px;">';
 
         foreach ($reports as $report) {
             $isEnabled = $report['module'] ? ModulesPage::isModuleEnabled($report['module']) : true;
-            $opacity = $isEnabled ? '1' : '0.5';
             $url = ! $isEnabled
                 ? '#'
                 : (isset($report['url'])
@@ -822,10 +967,10 @@ final class AdminPage implements Bootable, HasHooks
                 ) . '#polski-module-' . sanitize_key($report['module']);
             }
 
-            echo '<div style="background:#fff;border:1px solid #ccd0d4;padding:24px;opacity:' . esc_attr($opacity) . ';position:relative;">';
+            echo '<div style="background:#fff;border:1px solid #ccd0d4;padding:24px;position:relative;' . ($isEnabled ? '' : 'background:#f6f7f7;') . '">';
             echo '<div class="dashicons ' . esc_attr($report['icon']) . '" style="font-size:32px;width:32px;height:32px;margin-bottom:12px;color:#0071a1;"></div>';
             echo '<h3 style="margin:0 0 10px;">' . esc_html($report['name']) . '</h3>';
-            echo '<p style="margin:0 0 20px;color:#666;font-size:13px;">' . esc_html($report['desc']) . '</p>';
+            echo '<p style="margin:0 0 20px;color:#50575e;font-size:13px;">' . esc_html($report['desc']) . '</p>';
 
             if ($isEnabled) {
                 echo '<a href="' . esc_url($url) . '" class="button button-primary">' . esc_html__('Open Report', 'polski') . '</a>';
@@ -834,7 +979,7 @@ final class AdminPage implements Bootable, HasHooks
                 if ($moduleToggleUrl !== '') {
                     echo '<a href="' . esc_url($moduleToggleUrl) . '" class="button button-primary">' . esc_html__('Enable module', 'polski') . '</a>';
                 } else {
-                    echo '<span class="description" style="color:#dc3232;">' . esc_html__('Module disabled', 'polski') . '</span>';
+                    echo '<span class="description" style="color:#b32d2e;">' . esc_html__('Module disabled', 'polski') . '</span>';
                 }
             }
             echo '</div>';
@@ -903,6 +1048,12 @@ final class AdminPage implements Bootable, HasHooks
         $pageStatus = $legalPages->getConfigurationStatus();
         $allPagesConfigured = ! in_array(false, $pageStatus, true);
         $configuredCount = count(array_filter($pageStatus));
+        // Legal texts hosted on another site (e.g. the main domain) count as published.
+        $externalLegal = (string) ($this->getGeneralSettings()['legal_pages_external_url'] ?? '');
+        $externalHost = $externalLegal !== '' ? (string) wp_parse_url($externalLegal, PHP_URL_HOST) : '';
+        if ($externalHost !== '') {
+            $allPagesConfigured = true;
+        }
         $anyPageExists = $configuredCount > 0 || $this->anyLegalPageDraftExists($legalPages);
 
         $omnibusSettings = get_option('polski_omnibus', []);
@@ -914,15 +1065,14 @@ final class AdminPage implements Bootable, HasHooks
         $generalSettings = $this->getGeneralSettings();
         $isSmallBusiness = (bool) ($generalSettings['small_business'] ?? false);
 
-        $doiSettings = get_option('polski_doi', []);
-        $doiEnabled = is_array($doiSettings) && ($doiSettings['enabled'] ?? false);
+        $doiEnabled = \Polski\Admin\ModulesPage::isModuleEnabled('double_opt_in');
 
         $isWizardComplete = (bool) get_option('polski_wizard_complete', false);
 
         // Dashboard header
         echo '<div style="background: linear-gradient(135deg, #0073aa 0%, #00a0d2 100%); padding: 40px; border-radius: 12px; color: #fff; margin-bottom: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.1);">';
         echo '<h2 style="color:#fff; margin:0 0 10px; font-size:28px; font-weight:700;">' . esc_html__('Hello!', 'polski') . '</h2>';
-        echo '<p style="font-size:16px; margin:0; opacity:0.9;">' . esc_html__('Narzędzia wspomagające dostosowanie sklepu do polskich wymagań.', 'polski') . '</p>';
+        echo '<p style="font-size:16px; margin:0; opacity:0.9;">' . esc_html__('Tools that help bring the shop in line with Polish requirements.', 'polski') . '</p>';
         echo '</div>';
 
         // Quick Setup Alert
@@ -955,23 +1105,59 @@ final class AdminPage implements Bootable, HasHooks
         // Status cards.
         echo '<div class="polski-dashboard" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px;margin-top:20px;">';
 
+        // The wording of these cards is editable on the modules screen. It was
+        // editable and ignored: the screen offered thirteen of these keys and
+        // the cards drew their own literals, so a merchant who rewrote one saw
+        // no change. Two of the cards, VAT and double opt-in, were missing
+        // altogether while the page still computed their state.
+        $statusActive = (string) ($generalSettings['admin_status_active'] ?? __('Active', 'polski'));
+        $statusInactive = (string) ($generalSettings['admin_status_inactive'] ?? __('Inactive', 'polski'));
+
         $this->renderStatusCard(
             'WooCommerce',
-            defined('WC_VERSION') ? sprintf('v%s - OK', WC_VERSION) : __('Inactive', 'polski'),
+            defined('WC_VERSION') ? sprintf('v%s - OK', WC_VERSION) : $statusInactive,
             defined('WC_VERSION'),
         );
 
         $this->renderStatusCard(
-            __('Legal Pages', 'polski'),
-            /* translators: 1: number of configured legal pages, 2: total number of required legal pages. */
-            sprintf(__('%1$d of %2$d ready', 'polski'), $configuredCount, count($pageStatus)),
+            (string) ($generalSettings['admin_legal_pages_card_title'] ?? __('Legal Pages', 'polski')),
+            $externalHost !== ''
+                /* translators: %s: host name of the site with the legal pages */
+                ? sprintf(__('Published on %s', 'polski'), $externalHost)
+                : ($configuredCount === 0
+                ? (string) ($generalSettings['admin_status_unconfigured'] ?? __('Not configured', 'polski'))
+                : str_replace(
+                    ['{done}', '{total}'],
+                    [(string) $configuredCount, (string) count($pageStatus)],
+                    (string) ($generalSettings['admin_legal_pages_card_progress'] ?? '')
+                        /* translators: 1: number of configured legal pages, 2: total number of required legal pages. */
+                        ?: sprintf(__('%1$d of %2$d ready', 'polski'), $configuredCount, count($pageStatus)),
+                )),
             $allPagesConfigured,
         );
 
         $this->renderStatusCard(
             __('Omnibus Directive', 'polski'),
-            $omnibusEnabled ? __('Active', 'polski') : __('Disabled', 'polski'),
+            $omnibusEnabled ? $statusActive : $statusInactive,
             $omnibusEnabled,
+        );
+
+        $this->renderStatusCard(
+            (string) ($generalSettings['admin_vat_card_title'] ?? __('VAT', 'polski')),
+            $isSmallBusiness
+                ? (string) ($generalSettings['admin_vat_small_business_text'] ?? __('Small business scheme, no VAT charged', 'polski'))
+                : (string) ($generalSettings['admin_vat_standard_text'] ?? __('Standard VAT', 'polski')),
+            null,
+        );
+
+        if (\Polski\Admin\ModulesPage::isModuleEnabled('ksef_ready')) {
+            $this->renderLimitCards();
+        }
+
+        $this->renderStatusCard(
+            (string) ($generalSettings['admin_doi_card_title'] ?? __('Double opt-in', 'polski')),
+            $doiEnabled ? $statusActive : $statusInactive,
+            $doiEnabled,
         );
 
         $this->renderStatusCard(
@@ -1115,15 +1301,19 @@ final class AdminPage implements Bootable, HasHooks
 
         // 3. Shipping zones.
         $shippingZones = function_exists('WC') ? \WC_Shipping_Zones::get_zones() : [];
-        /* translators: %s: shipping settings URL */
-        $shippingText = __('Configure <a href="%s">shipping zones</a> for deliveries in Poland.', 'polski');
-        $steps[] = [
-            'html' => sprintf(
-                (string) ($generalSettings['admin_next_steps_shipping'] ?? $shippingText),
-                esc_url(admin_url('admin.php?page=wc-settings&tab=shipping')),
-            ),
-            'done' => count($shippingZones) > 0,
-        ];
+        // A shop of only virtual products (tickets, downloads) ships nothing.
+        $shipsGoods = function_exists('wc_get_products') && wc_get_products(['status' => 'publish', 'virtual' => false, 'limit' => 1, 'return' => 'ids']) !== [];
+        if ($shipsGoods) {
+            /* translators: %s: shipping settings URL */
+            $shippingText = __('Configure <a href="%s">shipping zones</a> for the countries you ship to.', 'polski');
+            $steps[] = [
+                'html' => sprintf(
+                    (string) ($generalSettings['admin_next_steps_shipping'] ?? $shippingText),
+                    esc_url(admin_url('admin.php?page=wc-settings&tab=shipping')),
+                ),
+                'done' => count($shippingZones) > 0,
+            ];
+        }
 
         // 4. Product data.
         /* translators: %s: product list URL */
@@ -1155,6 +1345,10 @@ final class AdminPage implements Bootable, HasHooks
      */
     private function renderGenerateButton(): void
     {
+        if (! ModulesPage::isModuleEnabled('legal_pages')) {
+            return;
+        }
+
         $generalSettings = $this->getGeneralSettings();
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin-top:10px;">';
         wp_nonce_field('polski_generate_pages', '_polski_nonce');
@@ -1184,6 +1378,40 @@ final class AdminPage implements Bootable, HasHooks
      * @param bool|null $ok True = green, false = red, null = neutral.
      * @param string    $link Optional link for the card.
      */
+    /** The KSeF 10 000 zł monthly relief (art. 145m, until the end of 2026) and the 20 000 zł cash register limit. */
+    private function renderLimitCards(): void
+    {
+        $limits = \Polski\Service\KSeFReadyService::limits();
+        $zl = static fn (float $v): string => number_format_i18n($v, 0) . ' zł';
+        $estimate = $limits['estimated'] ? ' ' . __('Other currencies at the current NBP rate, so this is an estimate.', 'polski') : '';
+
+        if ((int) current_datetime()->format('Y') <= 2026) {
+            $month = $limits['ksef_month'];
+            $limit = \Polski\Service\KSeFReadyService::KSEF_MONTHLY_LIMIT;
+            $this->renderStatusCard(
+                __('KSeF limit 10 000 zł', 'polski'),
+                $limits['ksef_exceeded'] !== ''
+                    /* translators: %s: date the limit was exceeded */
+                    ? sprintf(__('Exceeded on %s: invoices to businesses go to KSeF from then on, even in a quieter month.', 'polski'), $limits['ksef_exceeded'])
+                    /* translators: 1: gross amount this month, 2: the limit */
+                    : sprintf(__('This month %1$s of %2$s gross in orders with a VAT ID. Up to the limit you may invoice outside KSeF until 31 December 2026 (art. 145m).', 'polski'), $zl($month), $zl($limit)) . $estimate,
+                $limits['ksef_exceeded'] === '' && $month <= $limit * 0.8,
+            );
+        }
+
+        $year = $limits['register_year'];
+        $limit = \Polski\Service\KSeFReadyService::REGISTER_YEARLY_LIMIT;
+        $this->renderStatusCard(
+            __('Cash register limit 20 000 zł', 'polski'),
+            ($year > $limit
+                ? __('Exceeded: a cash register is needed from two months after the month of exceeding, unless another exemption applies.', 'polski')
+                /* translators: 1: net amount this year, 2: the limit */
+                : sprintf(__('This year %1$s of %2$s net in sales to consumers.', 'polski'), $zl($year), $zl($limit)))
+                . ' ' . __('Services paid in full through a bank, with records showing what each payment was for, can be exempt above it (item 42 of the annex to the regulation).', 'polski') . $estimate,
+            $year <= $limit * 0.8,
+        );
+    }
+
     private function renderStatusCard(string $title, string $value, ?bool $ok, string $link = ''): void
     {
         $color = match ($ok) {
@@ -1233,7 +1461,7 @@ final class AdminPage implements Bootable, HasHooks
             $asset = require $assetFile;
         } else {
             $asset = [
-                'dependencies' => ['wp-element', 'wp-components', 'wp-i18n', 'wp-api-fetch', 'wp-data'],
+                'dependencies' => ['react-jsx-runtime', 'wp-element', 'wp-components', 'wp-i18n', 'wp-api-fetch', 'wp-data'],
                 'version' => \Polski\VERSION,
             ];
         }
@@ -1262,5 +1490,112 @@ final class AdminPage implements Bootable, HasHooks
         ]);
 
         wp_set_script_translations('polski-admin', 'polski', \Polski\PLUGIN_DIR . '/languages');
+    }
+
+    /**
+     * Settings screens of extensions (Polski PRO invoices, KSeF) shown as tabs next to the module
+     * settings: slug => label. Their pages call settingsNav() to show the same tabs.
+     *
+     * @return array<string, string>
+     */
+    public static function extraSettingsTabs(): array
+    {
+        /** @var array<string, string> $tabs */
+        $tabs = apply_filters('polski/admin/settings_tabs', []);
+
+        return is_array($tabs) ? $tabs : [];
+    }
+
+    /**
+     * The Settings tab bar: module buckets, then extension settings screens.
+     *
+     * @param array<string, array{label: string, url: string}> $buckets Empty: read from the modules.
+     */
+    public static function settingsNav(string $active, array $buckets = []): void
+    {
+        if ($buckets === []) {
+            $modulesPage = \Polski\Plugin::instance()->container()->get(ModulesPage::class);
+            foreach ($modulesPage->getBucketedModules() as $key => $bucket) {
+                if (array_filter($bucket['modules'], static fn (array $m): bool => ! empty($m['settings'])) !== []) {
+                    $buckets[$key] = ['label' => (string) $bucket['label'], 'url' => add_query_arg(['page' => 'polski-settings', 'bucket' => $key], admin_url('admin.php'))];
+                }
+            }
+        }
+        foreach (self::extraSettingsTabs() as $slug => $label) {
+            $buckets[$slug] = ['label' => $label, 'url' => admin_url('admin.php?page=' . $slug)];
+        }
+
+        echo '<nav class="nav-tab-wrapper" style="margin-top:12px;">';
+        foreach ($buckets as $key => $tab) {
+            printf('<a href="%s" class="nav-tab%s">%s</a>', esc_url($tab['url']), $key === $active ? ' nav-tab-active' : '', esc_html($tab['label']));
+        }
+        echo '</nav>';
+    }
+
+    /** Menu items that stay in the Polski menu; every other screen is listed under Reports & Tools. */
+    private const MENU_KEEP = [self::PAGE_SLUG, self::PAGE_SLUG . '-modules', self::PAGE_SLUG . '-reports', 'polski-settings', 'polski-quotes', 'polski-gpsr-profiles', 'polski-pro'];
+
+    /** @var list<array{title: string, slug: string, settings: bool}> Screens taken out of the menu, kept reachable. */
+    private array $tucked = [];
+
+    /**
+     * Keeps the Polski menu to Dashboard, Modules, Reports & Tools and Settings (plus the quote and GPSR lists, PRO activation, post type lists
+     * and the account screen). Module screens register under the menu; they stay registered, so their
+     * URLs and hooks work, and are only hidden from the menu and linked from Reports & Tools.
+     */
+    public function tuckMenuItems(): void
+    {
+        global $submenu;
+
+        /** @var list<string> $keep Extensions add their main screens (e.g. the invoice list). */
+        $keep = (array) apply_filters('polski/admin/menu_keep', self::MENU_KEEP);
+        $settingsTabs = array_keys(self::extraSettingsTabs());
+
+        foreach ((array) ($submenu[self::PAGE_SLUG] ?? []) as $item) {
+            $slug = (string) ($item[2] ?? '');
+            if (in_array($slug, $keep, true) || str_contains($slug, '.php') || str_contains($slug, 'account') || str_contains($slug, 'pricing')) {
+                continue;
+            }
+            $this->tucked[] = ['title' => trim(wp_strip_all_tags((string) $item[0])), 'slug' => $slug, 'settings' => in_array($slug, $settingsTabs, true)];
+        }
+    }
+
+    public function hideTuckedMenuItems(): void
+    {
+        if ($this->tucked === []) {
+            return;
+        }
+        $selectors = array_map(
+            static fn (array $t): string => '#adminmenu .wp-submenu li:has(> a[href="admin.php?page=' . esc_attr($t['slug']) . '"])',
+            $this->tucked,
+        );
+        echo '<style>' . implode(',', $selectors) . '{display:none}</style>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- slugs escaped above.
+    }
+
+    /** A tucked screen highlights Settings (settings tabs) or Reports & Tools in the menu. */
+    public function highlightTucked(?string $file): ?string
+    {
+        global $plugin_page;
+
+        foreach ($this->tucked as $item) {
+            if ($item['slug'] === $plugin_page) {
+                return $item['settings'] ? 'polski-settings' : self::PAGE_SLUG . '-reports';
+            }
+        }
+
+        return $file;
+    }
+
+    private function renderTuckedTools(): void
+    {
+        $screens = array_filter($this->tucked, static fn (array $item): bool => ! $item['settings']);
+        if ($screens === []) {
+            return;
+        }
+        echo '<h2 style="margin-top:28px;">' . esc_html__('More screens', 'polski') . '</h2><ul style="columns:2;max-width:640px;">';
+        foreach ($screens as $item) {
+            echo '<li><a href="' . esc_url(admin_url('admin.php?page=' . $item['slug'])) . '">' . esc_html($item['title']) . '</a></li>';
+        }
+        echo '</ul>';
     }
 }

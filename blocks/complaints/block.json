@@ -1,0 +1,11 @@
+{
+    "$schema": "https://schemas.wp.org/trunk/block.json",
+    "apiVersion": 3,
+    "name": "polski/complaints",
+    "title": "Dispute resolution notice",
+    "description": "Displays your out-of-court dispute resolution notice.",
+    "category": "polski",
+    "icon": "editor-help",
+    "textdomain": "polski",
+    "supports": { "html": false, "align": ["wide", "full"] }
+}

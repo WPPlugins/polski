@@ -25,14 +25,33 @@ final class PostTypes implements Bootable, HasHooks
         add_action('init', [$this, 'registerTaxonomies']);
     }
 
+    /**
+     * Taxonomy registration methods keyed by the module that owns them.
+     *
+     * A taxonomy whose module is off must not register, otherwise its admin
+     * screen shows up under Products even though the feature is disabled.
+     *
+     * @var array<string, list<string>>
+     */
+    private const TAXONOMY_MODULES = [
+        'delivery_time' => ['registerDeliveryTimeTaxonomy'],
+        'manufacturer' => ['registerManufacturerTaxonomy'],
+        'brands' => ['registerBrandTaxonomy'],
+        'unit_price' => ['registerUnitTaxonomy'],
+        'food_module' => ['registerAllergenTaxonomy', 'registerNutrientTaxonomy'],
+    ];
+
     public function registerTaxonomies(): void
     {
-        $this->registerDeliveryTimeTaxonomy();
-        $this->registerManufacturerTaxonomy();
-        $this->registerBrandTaxonomy();
-        $this->registerUnitTaxonomy();
-        $this->registerAllergenTaxonomy();
-        $this->registerNutrientTaxonomy();
+        foreach (self::TAXONOMY_MODULES as $moduleId => $methods) {
+            if (! ModulesPage::isModuleEnabled($moduleId)) {
+                continue;
+            }
+
+            foreach ($methods as $method) {
+                $this->{$method}();
+            }
+        }
     }
 
     private function registerDeliveryTimeTaxonomy(): void
@@ -158,6 +177,53 @@ final class PostTypes implements Bootable, HasHooks
                 'assign_terms' => 'assign_product_terms',
             ],
         ]);
+
+        $this->seedAllergens();
+    }
+
+    /**
+     * Seeds the fourteen allergens of Annex II to Regulation (EU) 1169/2011 the
+     * first time the taxonomy registers. Seeding has to wait for registration:
+     * wp_insert_term() refuses a taxonomy that does not exist yet, which is why
+     * the old activation migration never created a single term. Runs once per
+     * site, so terms a merchant deletes stay deleted, and a shop that already
+     * typed its own list is left alone rather than given near-duplicates.
+     */
+    private function seedAllergens(): void
+    {
+        if (get_option('polski_allergens_seeded') !== false) {
+            return;
+        }
+
+        update_option('polski_allergens_seeded', '1');
+
+        $existing = wp_count_terms(['taxonomy' => 'polski_allergen', 'hide_empty' => false]);
+
+        if (! is_wp_error($existing) && (int) $existing > 0) {
+            return;
+        }
+
+        // Slug => name. The order follows Annex II itself.
+        $defaults = [
+            'zboza-zawierajace-gluten' => __('Cereals containing gluten', 'polski'),
+            'skorupiaki' => __('Crustaceans', 'polski'),
+            'jaja' => __('Eggs', 'polski'),
+            'ryby' => __('Fish', 'polski'),
+            'orzeszki-ziemne' => __('Peanuts', 'polski'),
+            'soja' => __('Soybeans', 'polski'),
+            'mleko' => __('Milk', 'polski'),
+            'orzechy' => __('Nuts', 'polski'),
+            'seler' => __('Celery', 'polski'),
+            'gorczyca' => __('Mustard', 'polski'),
+            'nasiona-sezamu' => __('Sesame seeds', 'polski'),
+            'dwutlenek-siarki-i-siarczyny' => __('Sulphur dioxide and sulphites', 'polski'),
+            'lubin' => __('Lupin', 'polski'),
+            'mieczaki' => __('Molluscs', 'polski'),
+        ];
+
+        foreach ($defaults as $slug => $name) {
+            wp_insert_term($name, 'polski_allergen', ['slug' => $slug]);
+        }
     }
 
     private function registerNutrientTaxonomy(): void

@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 use Polski\Admin\ModulesPage;
 use Polski\Contract\HasHooks;
 use Polski\Enum\ConsentCategory;
+use Polski\Util\SettingsCacheable;
 
 use const Polski\PLUGIN_DIR;
 use const Polski\PLUGIN_FILE;
@@ -33,6 +34,11 @@ use const Polski\VERSION;
  */
 final class ConsentManagerService implements HasHooks
 {
+    /** Iframe attributes carried over when a blocked embed is restored. */
+    private const EMBED_ATTRS = ['width', 'height', 'title', 'allow', 'allowfullscreen', 'frameborder', 'referrerpolicy', 'name', 'class', 'id', 'style'];
+
+    use SettingsCacheable;
+
     public const OPTION = 'polski_consent_manager';
     public const COOKIE = 'polski_consent';
     public const EVENT = 'polskiConsentChange';
@@ -52,39 +58,25 @@ final class ConsentManagerService implements HasHooks
             return;
         }
 
-        // Consent Mode must initialise before DataLayerService (wp_head @1).
+        // Content Mode must initialise before DataLayerService (wp_head @1).
         add_action('wp_head', [$this, 'printConsentMode'], 0);
+
+        // Content Blocker: block third-party embeds (YouTube, Vimeo, Google Maps, OpenStreetMap, SoundCloud) until consent.
+        add_filter('the_content', [$this, 'filterContentEmbeds'], 20);
+        add_filter('woocommerce_short_description', [$this, 'filterContentEmbeds'], 20);
+
+        // Pasted code per category (Cookie Notice-style script blocking), gated in the head.
+        add_action('wp_head', [$this, 'printCategoryScripts'], 20);
+        $settings = $this->getSettings();
+        if ($settings['block_known_trackers'] ?? true) {
+            add_filter('script_loader_tag', [$this, 'gateKnownTracker'], 20, 3);
+        }
 
         // Banner script + styles, and the markup in the footer.
         add_action('wp_enqueue_scripts', [$this, 'enqueueAssets']);
         add_action('wp_footer', [$this, 'renderBanner'], 20);
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function getSettings(): array
-    {
-        $saved = get_option(self::OPTION, []);
-        $saved = is_array($saved) ? $saved : [];
-
-        return wp_parse_args(
-            $saved,
-            [
-                'category_analytics' => true,
-                'category_marketing' => true,
-                'category_preferences' => true,
-                'heading' => '',
-                'banner_text' => __('We use cookies and similar technologies to run this site, measure traffic, and personalise content. You can accept all, reject non-essential ones, or manage your choices.', 'polski'),
-                'accept_label' => __('Accept all', 'polski'),
-                'reject_label' => __('Reject all', 'polski'),
-                'manage_label' => __('Manage', 'polski'),
-                'save_label' => __('Save choices', 'polski'),
-                'position' => 'bottom',
-                'google_consent_mode' => true,
-            ],
-        );
-    }
 
     /**
      * Enabled optional categories, in display order. `necessary` is always on.
@@ -240,10 +232,207 @@ final class ConsentManagerService implements HasHooks
     public static function gateSrc(string $category, string $src): string
     {
         return sprintf(
+            // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- inert type="text/plain" consent placeholder, activated by the consent-manager JS only after opt-in; cannot be enqueued.
             '<script type="text/plain" data-polski-consent="%s" data-src="%s"></script>',
             esc_attr($category),
             esc_url($src),
         );
+    }
+
+    /**
+     * Script hosts of common trackers and the category they wait for. Google's
+     * hosts are only gated without Consent Mode, which is built to load them
+     * early and send consent signals instead.
+     */
+    private const KNOWN_TRACKERS = [
+        'connect.facebook.net' => 'marketing',
+        'analytics.tiktok.com' => 'marketing',
+        'snap.licdn.com' => 'marketing',
+        's.pinimg.com' => 'marketing',
+        'googleadservices.com' => 'marketing',
+        'googlesyndication.com' => 'marketing',
+        'doubleclick.net' => 'marketing',
+        'static.hotjar.com' => 'analytics',
+        'clarity.ms' => 'analytics',
+    ];
+
+    private const GOOGLE_TRACKERS = [
+        'googletagmanager.com' => 'analytics',
+        'google-analytics.com' => 'analytics',
+    ];
+
+    /** Prints the code pasted for each enabled category, gated until that category is granted. */
+    public function printCategoryScripts(): void
+    {
+        $settings = $this->getSettings();
+        // Category => setting key, spelled out so the keys can be found where they are read.
+        $keys = ['analytics' => 'scripts_analytics', 'marketing' => 'scripts_marketing', 'preferences' => 'scripts_preferences'];
+        foreach ($this->enabledCategories() as $category) {
+            $code = isset($keys[$category]) ? (string) ($settings[$keys[$category]] ?? '') : '';
+            if ($code !== '') {
+                echo self::gateCode($category, $code); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- gateScript/gateSrc escape; the code itself is admin (unfiltered_html) input.
+            }
+        }
+    }
+
+    /**
+     * Each <script> of pasted code as a consent-gated tag: src scripts keep only
+     * their URL, inline scripts their body. Anything outside <script> is dropped,
+     * since a <noscript> pixel would track before consent.
+     */
+    public static function gateCode(string $category, string $code): string
+    {
+        $out = '';
+        if (preg_match_all('#<script\b([^>]*)>(.*?)</script>#is', $code, $scripts, PREG_SET_ORDER)) {
+            foreach ($scripts as $script) {
+                if (preg_match('#\bsrc\s*=\s*["\']([^"\']+)["\']#i', $script[1], $src)) {
+                    $out .= self::gateSrc($category, html_entity_decode($src[1])) . "\n";
+                } elseif (trim($script[2]) !== '') {
+                    $out .= self::gateScript($category, $script[2]) . "\n";
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** script_loader_tag: an enqueued script from a known tracker host waits for its category. */
+    public function gateKnownTracker(string $tag, string $handle, string $src): string
+    {
+        $host = (string) wp_parse_url($src, PHP_URL_HOST);
+        if ($host === '' || str_contains($tag, 'data-polski-consent')) {
+            return $tag;
+        }
+        $settings = $this->getSettings();
+        $map = self::KNOWN_TRACKERS + (empty($settings['google_consent_mode']) ? self::GOOGLE_TRACKERS : []);
+        foreach ($map as $tracker => $category) {
+            if (($host === $tracker || str_ends_with($host, '.' . $tracker)) && in_array($category, $this->enabledCategories(), true)) {
+                return self::gateSrc($category, $src);
+            }
+        }
+
+        return $tag;
+    }
+
+    // ── Content Blocker (third-party embeds) ─────────────────────────────
+
+    /**
+     * Map of known third-party embed hosts to provider names.
+     */
+    private const KNOWN_EMBED_PROVIDERS = [
+        'youtube.com' => 'YouTube',
+        'youtube-nocookie.com' => 'YouTube',
+        'youtu.be' => 'YouTube',
+        'vimeo.com' => 'Vimeo',
+        'google.com/maps' => 'Google Maps',
+        'maps.google.com' => 'Google Maps',
+        'openstreetmap.org' => 'OpenStreetMap',
+        'soundcloud.com' => 'SoundCloud',
+    ];
+
+    /**
+     * Borlabs-style Content Blocker: intercept external media iframes in content
+     * and replace them with an opt-in card before marketing consent is given.
+     */
+    public function filterContentEmbeds(string $content): string
+    {
+        if (is_admin() || ! (bool) ($this->getSettings()['block_embeds'] ?? true)) {
+            return $content;
+        }
+
+        if (! str_contains($content, '<iframe')) {
+            return $content;
+        }
+
+        return (string) preg_replace_callback(
+            '/<iframe\s+([^>]*?)src=["\']([^"\']+)["\']([^>]*?)>(?:<\/iframe>)?/is',
+            [$this, 'replaceEmbedWithBlocker'],
+            $content,
+        );
+    }
+
+    /**
+     * @param array<int, string> $matches
+     */
+    public function replaceEmbedWithBlocker(array $matches): string
+    {
+        $attrsBefore = (string) ($matches[1] ?? '');
+        $src = (string) ($matches[2] ?? '');
+        $attrsAfter = (string) ($matches[3] ?? '');
+
+        $provider = $this->detectEmbedProvider($src);
+        if ($provider === null) {
+            return $matches[0];
+        }
+
+        $attrs = $this->parseIframeAttrs($attrsBefore . ' ' . $attrsAfter);
+        $encodedAttrs = esc_attr((string) wp_json_encode($attrs));
+        $encodedSrc = esc_url($src);
+
+        $title = sprintf(
+            /* translators: %s: embed provider name, e.g. YouTube */
+            __('Content blocked (%s)', 'polski'),
+            $provider,
+        );
+        $text = sprintf(
+            /* translators: %s: embed provider name */
+            __('To view this %s content, please accept marketing cookies or unlock it once below.', 'polski'),
+            $provider,
+        );
+        $unblockOnce = __('Load once', 'polski');
+        $unblockAlways = __('Always allow', 'polski');
+
+        return sprintf(
+            '<div class="polski-content-blocker" data-polski-blocker="marketing" data-polski-src="%s" data-polski-attrs="%s" role="region" aria-label="%s">' .
+                '<div class="polski-content-blocker__inner">' .
+                    '<p class="polski-content-blocker__title"><strong>%s</strong></p>' .
+                    '<p class="polski-content-blocker__text">%s</p>' .
+                    '<div class="polski-content-blocker__actions">' .
+                        '<button type="button" class="polski-content-blocker__btn" data-polski-unblock="once">%s</button>' .
+                        '<button type="button" class="polski-content-blocker__btn polski-content-blocker__btn--allow" data-polski-unblock="always">%s</button>' .
+                    '</div>' .
+                '</div>' .
+            '</div>',
+            $encodedSrc,
+            $encodedAttrs,
+            esc_attr($title),
+            esc_html($title),
+            esc_html($text),
+            esc_html($unblockOnce),
+            esc_html($unblockAlways),
+        );
+    }
+
+    public function detectEmbedProvider(string $src): ?string
+    {
+        $lower = strtolower($src);
+        foreach (self::KNOWN_EMBED_PROVIDERS as $host => $name) {
+            if (str_contains($lower, $host)) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function parseIframeAttrs(string $attrString): array
+    {
+        $attrs = [];
+        if (preg_match_all('/([a-zA-Z0-9_-]+)(?:=["\']([^"\']*)["\'])?/i', $attrString, $m, PREG_SET_ORDER)) {
+            foreach ($m as $item) {
+                $name = strtolower($item[1]);
+                // Only what an embed needs: event handlers or srcdoc would run script on unblock.
+                if (! in_array($name, self::EMBED_ATTRS, true)) {
+                    continue;
+                }
+                $attrs[$name] = $item[2] ?? '';
+            }
+        }
+
+        return $attrs;
     }
 
     // ── Banner ───────────────────────────────────────────────────────────
@@ -324,6 +513,126 @@ final class ConsentManagerService implements HasHooks
         );
 
         wp_localize_script('polski-consent-banner', 'polskiConsent', $this->bannerConfig());
+
+        // Withdrawing consent has to be as easy as giving it (GDPR Art. 7(3)).
+        // Once a choice is stored, the "Cookie settings" button (or any element
+        // with data-polski-consent-open) reopens the banner with the choice ticked.
+        // Also unblocks third-party embeds (Borlabs-style) on demand or upon consent.
+        wp_add_inline_script('polski-consent-banner', <<<'JS'
+(function () {
+    var cfg = window.polskiConsent || {};
+
+    var embedAttrs = ['width', 'height', 'title', 'allow', 'allowfullscreen', 'frameborder', 'referrerpolicy', 'name', 'class', 'id', 'style'];
+
+    function unblockEmbeds(granted, single) {
+        var targets = single ? [single] : document.querySelectorAll('.polski-content-blocker');
+        for (var i = 0; i < targets.length; i++) {
+            var b = targets[i];
+            var req = b.getAttribute('data-polski-blocker') || 'marketing';
+            if (!single && req !== 'necessary' && granted.indexOf(req) === -1) {
+                continue;
+            }
+            var src = b.getAttribute('data-polski-src');
+            // The blocker markup can be written by any post author (class and data-* pass kses), so trust nothing in it.
+            if (!src || !/^https?:\/\//i.test(src)) { continue; }
+            var iframe = document.createElement('iframe');
+            iframe.src = src;
+            var rawAttrs = b.getAttribute('data-polski-attrs');
+            if (rawAttrs) {
+                try {
+                    var attrs = JSON.parse(rawAttrs);
+                    for (var k in attrs) {
+                        if (Object.prototype.hasOwnProperty.call(attrs, k) && embedAttrs.indexOf(String(k).toLowerCase()) !== -1) {
+                            iframe.setAttribute(k, String(attrs[k]));
+                        }
+                    }
+                } catch (err) {}
+            }
+            if (b.parentNode) {
+                b.parentNode.replaceChild(iframe, b);
+            }
+        }
+    }
+
+    var m = document.cookie.match(new RegExp('(?:^|; )' + cfg.cookie + '=([^;]*)'));
+    var initialGranted = [];
+    try { initialGranted = JSON.parse(decodeURIComponent(m ? m[1] : '')).categories || []; } catch (x) {}
+    if (initialGranted.indexOf('marketing') !== -1) {
+        unblockEmbeds(initialGranted);
+    }
+
+    window.addEventListener(cfg.event, function (e) {
+        var reopen = document.querySelector('[data-polski-consent-open]');
+        if (reopen) { reopen.hidden = false; }
+        var cats = (e && e.detail && e.detail.categories) || [];
+        if (cats.indexOf('marketing') !== -1) {
+            unblockEmbeds(cats);
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest ? e.target.closest('[data-polski-consent-open]') : null;
+        if (t) {
+            var banner = document.getElementById('polski-consent-banner');
+            if (!banner) { return; }
+            e.preventDefault();
+            var granted = [];
+            var match = document.cookie.match(new RegExp('(?:^|; )' + cfg.cookie + '=([^;]*)'));
+            try { granted = JSON.parse(decodeURIComponent(match ? match[1] : '')).categories || []; } catch (x) {}
+            banner.querySelectorAll('[data-polski-consent-category]').forEach(function (i) { i.checked = granted.indexOf(i.value) !== -1; });
+            banner.querySelector('.polski-consent-banner__categories').hidden = false;
+            banner.querySelector('[data-polski-consent-action="save"]').hidden = false;
+            banner.hidden = false;
+            (banner.querySelector('input:not([disabled])') || banner).focus();
+            return;
+        }
+
+        var unblockBtn = e.target && e.target.closest ? e.target.closest('[data-polski-unblock]') : null;
+        if (unblockBtn) {
+            e.preventDefault();
+            var act = unblockBtn.getAttribute('data-polski-unblock');
+            var blocker = unblockBtn.closest('.polski-content-blocker');
+            if (!blocker) { return; }
+            if (act === 'once') {
+                unblockEmbeds([], blocker);
+            } else if (act === 'always') {
+                var cur = [];
+                var cMatch = document.cookie.match(new RegExp('(?:^|; )' + cfg.cookie + '=([^;]*)'));
+                try { cur = JSON.parse(decodeURIComponent(cMatch ? cMatch[1] : '')).categories || []; } catch (err) {}
+                if (cur.indexOf('necessary') === -1) { cur.unshift('necessary'); }
+                if (cur.indexOf('marketing') === -1) { cur.push('marketing'); }
+                var exp = new Date();
+                exp.setTime(exp.getTime() + 180 * 24 * 60 * 60 * 1000);
+                var sec = location.protocol === 'https:' ? '; Secure' : '';
+                document.cookie = cfg.cookie + '=' + encodeURIComponent(JSON.stringify({ categories: cur, version: cfg.version })) + '; expires=' + exp.toUTCString() + '; path=/; SameSite=Lax' + sec;
+                if (cfg.consentMode && typeof window.gtag === 'function') {
+                    window.gtag('consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' });
+                }
+                if (cfg.restUrl) {
+                    try {
+                        fetch(cfg.restUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': cfg.nonce },
+                            credentials: 'same-origin',
+                            keepalive: true,
+                            body: JSON.stringify({ categories: cur, version: cfg.version })
+                        }).catch(function () {});
+                    } catch (err) {}
+                }
+                try {
+                    window.dispatchEvent(new CustomEvent(cfg.event, { detail: { categories: cur } }));
+                } catch (err) {}
+                var bn = document.getElementById('polski-consent-banner');
+                if (bn) {
+                    var cb = bn.querySelector('[data-polski-consent-category="marketing"]');
+                    if (cb) { cb.checked = true; }
+                }
+                unblockEmbeds(cur);
+            }
+        }
+    });
+})();
+JS);
     }
 
     public function renderBanner(): void
@@ -388,6 +697,9 @@ final class ConsentManagerService implements HasHooks
                 </button>
             </div>
         </div>
+        <button type="button" class="polski-consent-reopen" data-polski-consent-open hidden>
+            <?php esc_html_e('Cookie settings', 'polski'); ?>
+        </button>
         <?php
     }
 }

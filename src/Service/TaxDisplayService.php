@@ -5,20 +5,26 @@ namespace Polski\Service;
 
 defined('ABSPATH') || exit;
 
-use Polski\Enum\TaxDisplayMode;
+use Polski\Contract\HasHooks;
 use Polski\Util\Formatter;
+use Polski\Util\SettingsCacheable;
 
 /**
- * Handles tax display logic: brutto/netto toggle, VAT notices, small business exemption.
+ * Handles tax display logic: VAT notices, small business exemption.
  */
-final class TaxDisplayService
+final class TaxDisplayService implements HasHooks
 {
-    public function getMode(): TaxDisplayMode
-    {
-        $settings = $this->getSettings();
-        $mode = $settings['tax_display_mode'] ?? 'brutto';
+    use SettingsCacheable;
 
-        return TaxDisplayMode::tryFrom($mode) ?? TaxDisplayMode::Brutto;
+    private const OPTION = 'polski_taxes';
+
+    public function registerHooks(): void
+    {
+        // A seller exempt under Art. 113 charges no VAT. Saying so on the product
+        // page while the cart adds VAT is the contradiction this stops.
+        if (\Polski\Admin\ModulesPage::isModuleEnabled('tax_display') && $this->isSmallBusiness()) {
+            add_filter('wc_tax_enabled', '__return_false');
+        }
     }
 
     public function isSmallBusiness(): bool
@@ -47,6 +53,12 @@ final class TaxDisplayService
             return (string) apply_filters('polski/price/vat_notice', $html, $product);
         }
 
+        // The notice says the price includes VAT. A shop showing net prices
+        // (WooCommerce > Settings > Tax) would print that next to a net figure.
+        if (get_option('woocommerce_tax_display_shop') === 'excl') {
+            return '';
+        }
+
         $taxRates = \WC_Tax::get_rates($product->get_tax_class());
 
         if (empty($taxRates)) {
@@ -56,7 +68,7 @@ final class TaxDisplayService
         $rate = reset($taxRates);
         $ratePercent = (float) ($rate['rate'] ?? 0);
 
-        $template = $this->getSettings()['vat_notice_text'] ?? 'w tym {rate}% VAT';
+        $template = $this->getSettings()['vat_notice_text'] ?? '';
 
         $text = Formatter::interpolate($template, [
             'rate' => Formatter::vatRate($ratePercent),
@@ -87,24 +99,17 @@ final class TaxDisplayService
             return '';
         }
 
-        $shippingPageId = wc_get_page_id('shop');
-        $shippingUrl = get_permalink($shippingPageId);
+        $shippingPageId = (int) ($priceSettings['shipping_costs_page_id'] ?? 0);
+        $shippingUrl = $shippingPageId > 0 && get_post_status($shippingPageId) === 'publish' ? get_permalink($shippingPageId) : false;
 
-        $html = sprintf(
-            '<span class="polski-shipping-notice"><a href="%s" target="_blank" rel="noopener">%s</a></span>',
-            esc_url($shippingUrl ?: '#'),
-            esc_html($text),
-        );
+        $html = $shippingUrl
+            ? sprintf(
+                '<span class="polski-shipping-notice"><a href="%s" target="_blank" rel="noopener">%s</a></span>',
+                esc_url($shippingUrl),
+                esc_html($text),
+            )
+            : sprintf('<span class="polski-shipping-notice">%s</span>', esc_html($text));
 
         return (string) apply_filters('polski/price/shipping_notice', $html);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function getSettings(): array
-    {
-        $settings = get_option('polski_taxes', []);
-        return is_array($settings) ? $settings : [];
     }
 }

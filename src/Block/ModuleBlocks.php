@@ -22,6 +22,70 @@ final class ModuleBlocks implements HasHooks
     public function registerHooks(): void
     {
         add_action('init', [$this, 'registerBlocks']);
+        add_filter('block_categories_all', [$this, 'registerCategory']);
+        add_action('enqueue_block_editor_assets', [$this, 'enqueueServerBlocksEditor']);
+    }
+
+    /**
+     * Make the PHP-only Polski blocks insertable: without an editor script the
+     * block editor does not list them at all.
+     */
+    public function enqueueServerBlocksEditor(): void
+    {
+        $blocks = [];
+
+        foreach (\WP_Block_Type_Registry::get_instance()->get_all_registered() as $name => $type) {
+            if (! str_starts_with($name, 'polski/') || $type->editor_script_handles !== [] || ! $type->is_dynamic()) {
+                continue;
+            }
+
+            $blocks[] = [
+                'name' => $name,
+                'title' => $type->title,
+                'description' => $type->description,
+                'icon' => $type->icon,
+                'category' => $type->category,
+                'attributes' => $type->attributes,
+                'supports' => $type->supports,
+            ];
+        }
+
+        if ($blocks === []) {
+            return;
+        }
+
+        $handle = 'polski-server-blocks-editor';
+        wp_enqueue_script(
+            $handle,
+            plugins_url('assets/js/server-blocks-editor.js', \Polski\PLUGIN_FILE),
+            ['wp-blocks', 'wp-element', 'wp-block-editor', 'wp-components', 'wp-server-side-render'],
+            \Polski\VERSION,
+            true,
+        );
+        wp_add_inline_script($handle, 'window.polskiServerBlocks = ' . wp_json_encode($blocks) . ';', 'before');
+    }
+
+    /**
+     * Group every Polski block under a single "Polski" category in the inserter.
+     *
+     * @param array<int, array<string, mixed>> $categories
+     * @return array<int, array<string, mixed>>
+     */
+    public function registerCategory(array $categories): array
+    {
+        foreach ($categories as $category) {
+            if (($category['slug'] ?? '') === 'polski') {
+                return $categories;
+            }
+        }
+
+        array_unshift($categories, [
+            'slug' => 'polski',
+            'title' => __('Polski', 'polski'),
+            'icon' => null,
+        ]);
+
+        return $categories;
     }
 
     public function registerBlocks(): void
@@ -45,8 +109,11 @@ final class ModuleBlocks implements HasHooks
      */
     private function registerBlock(string $slug, callable $renderCallback): void
     {
-        $metadataPath = \Polski\PLUGIN_DIR . '/resources/js/blocks/' . $slug;
-        $assetPath = \Polski\PLUGIN_DIR . '/build/blocks/' . $slug . '/index.asset.php';
+        // Register from build/blocks (shipped) rather than resources/ (excluded
+        // from the distributed package via .distignore), so the blocks actually
+        // register at runtime on installed sites and not only in the dev tree.
+        $metadataPath = \Polski\PLUGIN_DIR . '/build/blocks/' . $slug;
+        $assetPath = $metadataPath . '/index.asset.php';
 
         if (! file_exists($metadataPath . '/block.json') || ! file_exists($assetPath)) {
             return;

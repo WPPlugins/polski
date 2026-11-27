@@ -9,6 +9,8 @@ use Polski\Admin\ModulesPage;
 use Polski\Contract\Bootable;
 use Polski\Contract\HasHooks;
 use Polski\Repository\CompareRepository;
+use Polski\Util\BlockLoop;
+use Polski\Util\ProductVisibility;
 use Polski\Util\SettingsCacheable;
 use Polski\Util\TemplateLoader;
 
@@ -38,12 +40,18 @@ final class CompareService implements Bootable, HasHooks
 
     public function registerHooks(): void
     {
+        if (! $this->isEnabled()) {
+            return;
+        }
+
         add_action('init', [$this, 'registerEndpoint']);
         add_action('wp_enqueue_scripts', [$this, 'enqueueAssets']);
         add_action('woocommerce_archive_description', [$this, 'renderArchiveCompare'], 5);
         add_action('woocommerce_before_shop_loop', [$this, 'renderArchiveCompare'], 1);
+        add_action('woocommerce_product_query', [$this, 'limitCompareArchiveToItems']);
         add_action('woocommerce_single_product_summary', [$this, 'renderSingleButton'], 34);
         add_action('woocommerce_after_shop_loop_item', [$this, 'renderLoopButton'], 20);
+        add_filter('render_block_woocommerce/product-button', [$this, 'appendToProductButtonBlock'], 20, 3);
         add_action('wp_ajax_polski_compare_toggle', [$this, 'handleToggle']);
         add_action('wp_ajax_nopriv_polski_compare_toggle', [$this, 'handleToggle']);
         add_action('wp_ajax_polski_compare_clear', [$this, 'handleClear']);
@@ -76,6 +84,20 @@ final class CompareService implements Bootable, HasHooks
     public function enqueueAssets(): void
     {
         if (! $this->isEnabled() || ! $this->shouldEnqueueAssets()) {
+            return;
+        }
+
+        $this->ensureAssets();
+    }
+
+    /**
+     * Enqueue once, wherever the request is. Also called while a block grid
+     * renders: a block theme renders its template before wp_head, so the
+     * style still lands in the head.
+     */
+    private function ensureAssets(): void
+    {
+        if (wp_script_is('polski-compare', 'enqueued')) {
             return;
         }
 
@@ -126,15 +148,48 @@ final class CompareService implements Bootable, HasHooks
     {
         global $product;
 
-        if (! $product instanceof \WC_Product || ! ($this->getSettings()['show_on_loop'] ?? true)) {
-            return;
+        if ($product instanceof \WC_Product) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the template.
+            echo $this->loopButtonHtml($product);
+        }
+    }
+
+    /**
+     * The loop button after a Product Collection card's add-to-cart button,
+     * where WooCommerce does not fire the classic loop hook.
+     *
+     * @param string|mixed               $content
+     * @param array<string, mixed>|mixed $block
+     */
+    public function appendToProductButtonBlock(mixed $content, mixed $block, mixed $instance = null): mixed
+    {
+        if (! is_string($content) || BlockLoop::classicHooksCover($block)) {
+            return $content;
         }
 
-        if (! $this->canUseCompare()) {
-            return;
+        $product = BlockLoop::product($instance);
+        $button = $product instanceof \WC_Product ? $this->loopButtonHtml($product) : '';
+
+        if ($button === '') {
+            return $content;
         }
 
-        $this->templateLoader->include('loop/compare-button', [
+        $this->ensureAssets();
+
+        return $content . $button;
+    }
+
+    /**
+     * One button per product per request, from whichever path comes first.
+     */
+    private function loopButtonHtml(\WC_Product $product): string
+    {
+        if (! ($this->getSettings()['show_on_loop'] ?? true) || ! $this->canUseCompare()
+            || ! BlockLoop::claim('compare', $product->get_id())) {
+            return '';
+        }
+
+        return $this->templateLoader->render('loop/compare-button', [
             'service' => $this,
             'product' => $product,
         ]);
@@ -151,7 +206,7 @@ final class CompareService implements Bootable, HasHooks
         $productId = isset($_POST['product_id']) ? absint(wp_unslash($_POST['product_id'])) : 0;
         $product = wc_get_product($productId);
 
-        if (! $product instanceof \WC_Product) {
+        if (! $product instanceof \WC_Product || ! ProductVisibility::canView($productId)) {
             wp_send_json_error(['message' => $this->getProductNotFoundText()], 404);
         }
 
@@ -289,28 +344,52 @@ final class CompareService implements Bootable, HasHooks
         echo '<a class="polski-compare-sticky__cta button" href="' . esc_url($compareUrl) . '">';
         echo esc_html(sprintf(
             /* translators: %d: number of products in the compare list */
-            _n('Porównaj (%d)', 'Porównaj (%d)', count($products), 'polski'),
+            _n('Compare (%d)', 'Compare (%d)', count($products), 'polski'),
             count($products),
         ));
         echo '</a>';
 
-        echo '<button type="button" class="polski-compare-sticky__clear" data-polski-compare-clear-all aria-label="' . esc_attr__('Wyczyść porównanie', 'polski') . '">×</button>';
+        echo '<button type="button" class="polski-compare-sticky__clear" data-polski-compare-clear-all aria-label="' . esc_attr__('Clear the comparison', 'polski') . '">×</button>';
 
         echo '</div>';
     }
 
+    /**
+     * Both hooks are registered because a theme may skip one of them; a theme
+     * that fires both (Storefront) must still get one table.
+     */
     public function renderArchiveCompare(): void
     {
-        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only display toggle.
-        $showCompare = isset($_GET['polski_compare']);
-        // phpcs:enable WordPress.Security.NonceVerification.Recommended
+        static $rendered = false;
 
-        if (! (is_shop() || is_post_type_archive('product')) || ! $showCompare) {
+        if ($rendered || ! $this->isArchiveCompareView()) {
             return;
         }
 
+        $rendered = true;
+
         // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Output is escaped in render method
         echo $this->renderCompareTable();
+    }
+
+    /**
+     * The guest comparison view is a shop archive; below the table it lists
+     * only the compared products, not the whole catalogue.
+     */
+    public function limitCompareArchiveToItems(\WP_Query $query): void
+    {
+        if (! $this->isArchiveCompareView()) {
+            return;
+        }
+
+        $ids = array_map(static fn (\WC_Product $product): int => $product->get_id(), $this->getProducts());
+        $query->set('post__in', $ids !== [] ? $ids : [0]);
+    }
+
+    private function isArchiveCompareView(): bool
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display toggle.
+        return isset($_GET['polski_compare']) && (is_shop() || is_post_type_archive('product'));
     }
 
     public function transferGuestCompareToUser(string $userLogin, \WP_User $user): void
@@ -326,6 +405,10 @@ final class CompareService implements Bootable, HasHooks
 
     public function renderCompareTable(): string
     {
+        if (! $this->isEnabled()) {
+            return '';
+        }
+
         $products = $this->getProducts();
         $rows = $this->buildRows($products);
         $differences = $this->calculateDifferences($rows);
@@ -360,7 +443,7 @@ final class CompareService implements Bootable, HasHooks
         foreach ($items as $item) {
             $product = wc_get_product($item->productId);
 
-            if ($product instanceof \WC_Product) {
+            if ($product instanceof \WC_Product && ProductVisibility::canView($item->productId)) {
                 $products[] = $product;
             }
         }
@@ -562,7 +645,51 @@ final class CompareService implements Bootable, HasHooks
             return true;
         }
 
+        if ($this->currentPostHasShortcode(['polski_compare', 'polski_compare_count'])) {
+            return true;
+        }
+
+        if (is_singular() && has_block('woocommerce/product-collection')) {
+            return true;
+        }
+
         return ! empty($this->getSettings()['show_sticky_bar']);
+    }
+
+    /**
+     * Does the post being viewed print this markup itself?
+     *
+     * The conditionals above cover the pages the PLUGIN puts the feature on.
+     * They do not cover the ones a MERCHANT does: the shortcodes render the
+     * full markup on any page, and there it arrived with no stylesheet and no
+     * script, so it was unstyled and its buttons did nothing.
+     *
+     * Content is inspected rather than the render being trusted to enqueue,
+     * because a shortcode runs during the_content, after wp_enqueue_scripts
+     * has closed; a style enqueued there prints in the footer, below the
+     * markup it is meant to style.
+     *
+     * @param list<string> $tags
+     */
+    private function currentPostHasShortcode(array $tags): bool
+    {
+        if (! is_singular()) {
+            return false;
+        }
+
+        $post = get_post();
+
+        if (! $post instanceof \WP_Post) {
+            return false;
+        }
+
+        foreach ($tags as $tag) {
+            if (has_shortcode($post->post_content, $tag)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function getMaxItems(): int
@@ -682,6 +809,10 @@ final class CompareService implements Bootable, HasHooks
 
             case 'availability':
                 $html = wc_get_stock_html($product);
+                if ($html === '') {
+                    // WooCommerce prints nothing for an in-stock product that does not track stock.
+                    $html = '<p class="stock in-stock">' . esc_html__('In stock', 'polski') . '</p>';
+                }
                 return [$html !== '' ? $html : '-', $html !== '' ? wp_strip_all_tags($html) : '-'];
 
             case 'delivery_time':

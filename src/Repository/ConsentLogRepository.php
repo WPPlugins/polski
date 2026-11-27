@@ -25,6 +25,20 @@ final class ConsentLogRepository
     }
 
     /**
+     * Whether the checkout consent audit trail is switched on.
+     *
+     * This gates the two checkbox-consent writers, not logCookieConsent, which
+     * belongs to the separate consent_manager module and is already gated at
+     * its call sites. Until this existed, a merchant who switched the module
+     * off kept collecting an IP address and a user agent on every order, which
+     * is personal data gathered after they explicitly declined to gather it.
+     */
+    private function loggingEnabled(): bool
+    {
+        return \Polski\Admin\ModulesPage::isModuleEnabled('consent_logging');
+    }
+
+    /**
      * Log a consent action (checkbox accepted/declined).
      */
     public function log(
@@ -34,6 +48,10 @@ final class ConsentLogRepository
         ?int $userId = null,
         ?string $sessionId = null,
     ): int {
+        if (! $this->loggingEnabled()) {
+            return 0;
+        }
+
         $this->wpdb->insert(
             $this->tableName(),
             [
@@ -63,6 +81,10 @@ final class ConsentLogRepository
         ?int $userId = null,
         ?string $sessionId = null,
     ): void {
+        if (! $this->loggingEnabled()) {
+            return;
+        }
+
         $ip = $this->getClientIp();
         $ua = $this->getUserAgent();
         $now = current_time('mysql', true);
@@ -349,13 +371,10 @@ final class ConsentLogRepository
             return null;
         }
 
-        // Anonymize: zero last octet for IPv4, last 80 bits for IPv6.
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            return preg_replace('/\.\d+$/', '.0', $ip);
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-            return preg_replace('/:[^:]+:[^:]+:[^:]+:[^:]+:[^:]+$/', ':0:0:0:0:0', $ip);
+        // Anonymize via core helper: zeros the IPv4 last octet / IPv6 last 80
+        // bits, correctly handling compressed IPv6 (e.g. 2001:db8::1, ::1).
+        if (filter_var($ip, FILTER_VALIDATE_IP)) {
+            return wp_privacy_anonymize_ip($ip);
         }
 
         return null;

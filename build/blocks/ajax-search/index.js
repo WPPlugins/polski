@@ -68,7 +68,7 @@ module.exports = window["wp"]["i18n"];
   \****************************************************/
 (module) {
 
-module.exports = /*#__PURE__*/JSON.parse('{"name":"polski/ajax-search","version":"1.10.0","title":"Polski AJAX Search","description":"Dynamic AJAX product search form for WooCommerce storefronts.","category":"widgets","icon":"search","textdomain":"polski","apiVersion":3,"editorScript":"file:./index.js","attributes":{"placeholder":{"type":"string","default":""},"searchLabel":{"type":"string","default":""},"resultsLabel":{"type":"string","default":""},"submitButtonText":{"type":"string","default":""},"showSubmitButton":{"type":"boolean","default":true},"minChars":{"type":"number","default":2},"limit":{"type":"number","default":6}}}');
+module.exports = /*#__PURE__*/JSON.parse('{"name":"polski/ajax-search","version":"1.54.1","title":"Polski AJAX Search","description":"Dynamic AJAX product search form for WooCommerce storefronts.","category":"polski","icon":"search","textdomain":"polski","apiVersion":3,"editorScript":"file:./index.js","attributes":{"placeholder":{"type":"string","default":""},"searchLabel":{"type":"string","default":""},"resultsLabel":{"type":"string","default":""},"submitButtonText":{"type":"string","default":""},"showSubmitButton":{"type":"boolean","default":true},"minChars":{"type":"number","default":2},"limit":{"type":"number","default":6}}}');
 
 /***/ }
 

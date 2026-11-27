@@ -8,6 +8,8 @@ defined('ABSPATH') || exit;
 use Polski\Admin\ModulesPage;
 use Polski\Contract\Bootable;
 use Polski\Contract\HasHooks;
+use Polski\Util\BlockLoop;
+use Polski\Util\ProductVisibility;
 use Polski\Util\SettingsCacheable;
 use Polski\Util\TemplateLoader;
 
@@ -19,6 +21,12 @@ final class QuickViewService implements Bootable, HasHooks
     use SettingsCacheable;
 
     private const OPTION = 'polski_quick_view';
+
+    /**
+     * A block grid printed a button on this request, so the modal shell and
+     * assets follow it there.
+     */
+    private bool $forced = false;
 
     public function __construct(
         private readonly TemplateLoader $templateLoader,
@@ -36,6 +44,7 @@ final class QuickViewService implements Bootable, HasHooks
     {
         add_action('wp_enqueue_scripts', [$this, 'enqueueAssets']);
         add_action('woocommerce_after_shop_loop_item', [$this, 'renderLoopButton'], 21);
+        add_filter('render_block_woocommerce/product-button', [$this, 'appendToProductButtonBlock'], 21, 3);
         add_action('wp_footer', [$this, 'renderModalShell']);
         add_action('wp_ajax_polski_quick_view', [$this, 'handleModal']);
         add_action('wp_ajax_nopriv_polski_quick_view', [$this, 'handleModal']);
@@ -48,7 +57,11 @@ final class QuickViewService implements Bootable, HasHooks
 
     public function enqueueAssets(): void
     {
-        if (! $this->isEnabled() || ! $this->shouldRenderOnCurrentPage()) {
+        // A page with a Product Collection block in its content loads early, so
+        // the style is in the head on a classic theme too.
+        $collectionPage = is_singular() && has_block('woocommerce/product-collection');
+
+        if (! $this->isEnabled() || ! ($collectionPage || $this->shouldRenderOnCurrentPage()) || wp_script_is('polski-quick-view', 'enqueued')) {
             return;
         }
 
@@ -82,11 +95,53 @@ final class QuickViewService implements Bootable, HasHooks
     {
         global $product;
 
-        if (! $product instanceof \WC_Product || ! ($this->getSettings()['show_on_loop'] ?? true)) {
+        if (! $this->shouldRenderOnCurrentPage() || ! $product instanceof \WC_Product) {
             return;
         }
 
-        $this->templateLoader->include('loop/quick-view-button', [
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in the template.
+        echo $this->loopButtonHtml($product);
+    }
+
+    /**
+     * The trigger after a Product Collection card's add-to-cart button, where
+     * WooCommerce does not fire the classic loop hook. Any such grid except a
+     * product page's own related and up-sell lists, which the classic loop
+     * never covered either.
+     *
+     * @param string|mixed               $content
+     * @param array<string, mixed>|mixed $block
+     */
+    public function appendToProductButtonBlock(mixed $content, mixed $block, mixed $instance = null): mixed
+    {
+        if (! is_string($content) || is_product() || BlockLoop::classicHooksCover($block)) {
+            return $content;
+        }
+
+        $product = BlockLoop::product($instance);
+        $button = $product instanceof \WC_Product ? $this->loopButtonHtml($product) : '';
+
+        if ($button === '') {
+            return $content;
+        }
+
+        $this->forced = true;
+        $this->enqueueAssets();
+
+        return $content . $button;
+    }
+
+    /**
+     * One trigger per product per request, from whichever path comes first.
+     */
+    private function loopButtonHtml(\WC_Product $product): string
+    {
+        if (! $this->isEnabled() || ! ($this->getSettings()['show_on_loop'] ?? true)
+            || ! BlockLoop::claim('quick_view', $product->get_id())) {
+            return '';
+        }
+
+        return $this->templateLoader->render('loop/quick-view-button', [
             'service' => $this,
             'product' => $product,
         ]);
@@ -110,6 +165,13 @@ final class QuickViewService implements Bootable, HasHooks
     {
         check_ajax_referer('polski_quick_view', 'nonce');
 
+        // Every other callback in this class checks the module; this one did
+        // not, so a disabled Quick View still answered the AJAX call and
+        // rendered product markup.
+        if (! $this->isEnabled()) {
+            wp_send_json_error(['message' => __('Quick View is disabled.', 'polski')], 404);
+        }
+
         if (isset($_GET['product_id'])) {
             $productId = absint(wp_unslash($_GET['product_id']));
         } elseif (isset($_POST['product_id'])) {
@@ -119,7 +181,7 @@ final class QuickViewService implements Bootable, HasHooks
         }
         $product = wc_get_product($productId);
 
-        if (! $product instanceof \WC_Product) {
+        if (! $product instanceof \WC_Product || ! ProductVisibility::canView($productId)) {
             wp_send_json_error(['message' => (string) ($this->getSettings()['product_not_found_text'] ?? __('Product not found.', 'polski'))], 404);
         }
 
@@ -250,7 +312,7 @@ final class QuickViewService implements Bootable, HasHooks
 
     private function shouldRenderOnCurrentPage(): bool
     {
-        return is_shop() || is_product_taxonomy() || is_product_category() || is_product_tag();
+        return $this->forced || is_shop() || is_product_taxonomy() || is_product_category() || is_product_tag();
     }
 
     private function getAddToCartHtml(\WC_Product $product): string

@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 /**
  * Plugin Name:       Polski for WooCommerce
- * Plugin URI:        https://wppoland.com/pl/polski/
- * Description:       Adds product information, checkout, consent, and storefront tools for WooCommerce stores serving customers in Poland.
- * Version:           1.23.2
- * Requires at least: 6.4
+ * Plugin URI:        https://plogins.com/polski/
+ * Description:       Adds GPSR, Omnibus, GDPR, withdrawals, VAT ID, KSeF hooks, product data and storefront modules for Polish WooCommerce shops.
+ * Version:           1.56.1
+ * Requires at least: 6.9
  * Requires PHP:      8.1
- * Tested up to:      7.0
- * Author:            WPPoland
+ * Author:            WPPoland.com
  * Author URI:        https://wppoland.com
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
@@ -19,7 +18,7 @@ declare(strict_types=1);
  * Requires Plugins:  woocommerce
  *
  * WC requires at least: 8.0
- * WC tested up to:      10.8
+ * WC tested up to:      11.2
  *
  * DISCLAIMER: This plugin is provided "as is" without any warranty. WPPoland
  * (wppoland.com) is not liable for any damages or consequences arising from its
@@ -32,7 +31,7 @@ namespace Polski;
 
 defined('ABSPATH') || exit;
 
-const VERSION = '1.23.2';
+const VERSION     = '1.56.1';
 const PLUGIN_FILE = __FILE__;
 const PLUGIN_DIR = __DIR__;
 const MIN_PHP_VERSION = '8.1.0';
@@ -80,7 +79,7 @@ if (version_compare(PHP_VERSION, MIN_PHP_VERSION, '<')) {
 require_once PLUGIN_DIR . '/autoload.php';
 
 /**
- * On Polski admin screens, use the site language (Settings → General), not only the user profile language.
+ * On Polski admin screens, use the site language (Settings > General), not only the user profile language.
  *
  * determine_locale() uses get_user_locale() in admin; a Polish store with an English profile would otherwise
  * load polski-en_US (missing) and show English for both PHP gettext and JS script translations.

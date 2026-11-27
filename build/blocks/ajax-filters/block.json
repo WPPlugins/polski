@@ -1,9 +1,9 @@
 {
   "name": "polski/ajax-filters",
-  "version": "1.10.0",
+  "version": "1.54.1",
   "title": "Polski AJAX Filters",
   "description": "Dynamic WooCommerce product filters with archive-safe GET fallback.",
-  "category": "widgets",
+  "category": "polski",
   "icon": "filter",
   "textdomain": "polski",
   "apiVersion": 3,

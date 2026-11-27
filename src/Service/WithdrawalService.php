@@ -25,6 +25,9 @@ final class WithdrawalService implements Bootable, HasHooks
     private const WITHDRAWAL_PERIOD_DAYS = 14;
     private const CLOCK_START_META = '_polski_withdrawal_clock_start';
 
+    /** Order statuses (without wc-) with no concluded or no surviving contract. */
+    private const NO_CONTRACT_STATUSES = ['pending', 'failed', 'cancelled', 'refunded', 'checkout-draft', 'trash'];
+
     public function __construct(
         private readonly WithdrawalRepository $repository,
         private readonly TemplateLoader $templateLoader,
@@ -84,6 +87,10 @@ final class WithdrawalService implements Bootable, HasHooks
 
     public function registerHooks(): void
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         // Add withdrawal button to customer order actions.
         add_filter('woocommerce_my_account_my_orders_actions', [$this, 'addWithdrawalAction'], 10, 2);
 
@@ -127,18 +134,19 @@ final class WithdrawalService implements Bootable, HasHooks
      */
     public function isEligible(\WC_Order $order): bool
     {
-        // Check if order is within the withdrawal period.
-        $orderDate = $this->getClockStart($order);
-
-        if ($orderDate === null) {
+        // Art. 11a: the function is available for the whole withdrawal period,
+        // which opens when the contract is concluded, not when the order is
+        // completed. Orders that never became a contract (unpaid, failed) or
+        // were undone (cancelled, refunded) are not offered it.
+        if (in_array($order->get_status(), self::NO_CONTRACT_STATUSES, true)) {
             return false;
         }
 
-        $deadline = clone $orderDate;
-        $deadline->modify('+' . $this->getWithdrawalDays() . ' days');
-        $now = new \WC_DateTime('now', $orderDate->getTimezone());
+        // The countdown starts at a trigger status (by default "completed").
+        // Until then the window is open; after it, 14 days remain.
+        $deadline = $this->getDeadline($order);
 
-        if ($now > $deadline) {
+        if ($deadline !== null && new \WC_DateTime('now', $deadline->getTimezone()) > $deadline) {
             return false;
         }
 
@@ -184,6 +192,21 @@ final class WithdrawalService implements Bootable, HasHooks
     public function getRemainingItems(\WC_Order $order): array
     {
         $withdrawn = $this->itemsRepository->withdrawnQuantitiesForOrder($order->get_id());
+
+        // Items the shop already refunded by hand are gone too. Refunds booked
+        // for a withdrawal are skipped: the withdrawal itself already counts them.
+        $refunds = $order->get_refunds();
+        $booked = $refunds !== [] ? $this->repository->refundIdsForOrder($order->get_id()) : [];
+        foreach ($refunds as $refund) {
+            if (in_array($refund->get_id(), $booked, true)) {
+                continue;
+            }
+            foreach ($refund->get_items() as $refundItem) {
+                $itemId = (int) $refundItem->get_meta('_refunded_item_id');
+                $withdrawn[$itemId] = ($withdrawn[$itemId] ?? 0) + abs((float) $refundItem->get_quantity());
+            }
+        }
+
         $rows = [];
 
         foreach ($order->get_items() as $itemId => $item) {
@@ -272,7 +295,7 @@ final class WithdrawalService implements Bootable, HasHooks
      * @param array<int, float|int>|null $selection Map of order_item_id => quantity to
      *   withdraw. When null the whole remaining order is taken; when empty the call fails.
      */
-    public function createRequest(int $orderId, ?string $reason = null, ?array $selection = null): ?WithdrawalRequest
+    public function createRequest(int $orderId, ?string $reason = null, ?array $selection = null, ?string $guestEmail = null): ?WithdrawalRequest
     {
         $order = wc_get_order($orderId);
 
@@ -289,7 +312,7 @@ final class WithdrawalService implements Bootable, HasHooks
             return null;
         }
 
-        $customerId = $order->get_customer_id() > 0 ? $order->get_customer_id() : null;
+        $customerId = $guestEmail === null && $order->get_customer_id() > 0 ? $order->get_customer_id() : null;
 
         // Keep the legacy JSON column populated for backwards-compat readers.
         $legacyItems = [];
@@ -300,13 +323,17 @@ final class WithdrawalService implements Bootable, HasHooks
             ];
         }
 
-        $id = $this->repository->create($orderId, $customerId, $reason, $legacyItems);
+        $id = $guestEmail !== null
+            ? $this->repository->createForGuest($orderId, $guestEmail, $reason, $legacyItems)
+            : $this->repository->create($orderId, $customerId, $reason, $legacyItems);
 
         if ($id <= 0) {
             do_action(
                 'polski/withdrawal/persist_failed',
                 $orderId,
-                ['flow' => 'logged_in', 'customer_id' => $customerId],
+                $guestEmail !== null
+                    ? ['flow' => 'guest', 'email' => $guestEmail]
+                    : ['flow' => 'logged_in', 'customer_id' => $customerId],
             );
             return null;
         }
@@ -343,7 +370,10 @@ final class WithdrawalService implements Bootable, HasHooks
                 );
             }
 
-            do_action('polski/withdrawal/requested', $request);
+            // Guest callers announce their own request with the guest_requested action.
+            if ($guestEmail === null) {
+                do_action('polski/withdrawal/requested', $request);
+            }
         }
 
         return $request;
@@ -373,13 +403,17 @@ final class WithdrawalService implements Bootable, HasHooks
                     ? sprintf('%s (#%d)', $actor->user_login, $actor->ID)
                     : __('system', 'polski');
 
+                $confirmedOpening = trim((string) ($this->getSettings()['confirmed_order_note'] ?? ''));
+
                 $order->add_order_note(
-                    sprintf(
-                        /* translators: 1: declaration id, 2: actor label */
-                        __('[Polski] Withdrawal request #%1$d confirmed by %2$s.', 'polski'),
-                        $request->id,
-                        $actorLabel,
-                    ),
+                    $confirmedOpening !== ''
+                        ? sprintf('[Polski] #%1$d %2$s (%3$s)', $request->id, $confirmedOpening, $actorLabel)
+                        : sprintf(
+                            /* translators: 1: declaration id, 2: actor label */
+                            __('[Polski] Withdrawal request #%1$d confirmed by %2$s.', 'polski'),
+                            $request->id,
+                            $actorLabel,
+                        ),
                     1,
                     true,
                 );
@@ -407,6 +441,17 @@ final class WithdrawalService implements Bootable, HasHooks
 
             $order = wc_get_order($request->orderId);
             if ($order instanceof \WC_Order) {
+                // An unpaid order (a bank transfer on hold) has no payment to
+                // refund, so no refund ever puts its stock back. Do it here, the
+                // way a WooCommerce refund would (only what was reduced).
+                if (! $order->is_paid()) {
+                    $lines = [];
+                    foreach ($this->itemsRepository->findByWithdrawal($request->id) as $row) {
+                        $lines[(int) $row->order_item_id]['qty'] = ($lines[(int) $row->order_item_id]['qty'] ?? 0) + (float) $row->quantity;
+                    }
+                    wc_restock_refunded_items($order, $lines);
+                }
+
                 // If anything still remains to be withdrawn on this order, prefer the
                 // "partial" status so the operator knows the lifecycle is not closed.
                 $stillRemaining = $this->getRemainingItems($order) !== [];
@@ -499,11 +544,17 @@ final class WithdrawalService implements Bootable, HasHooks
      */
     private function formatRequestedNote(WithdrawalRequest $request, ?string $reason, array $resolved): string
     {
-        $note = sprintf(
-            /* translators: %d: declaration id */
-            __('[Polski] Withdrawal request #%d filed by customer.', 'polski'),
-            $request->id,
-        );
+        // The opening line is a setting. It was declared from the start and
+        // read by nothing, so a shop that rewrote it kept seeing ours.
+        $opening = trim((string) ($this->getSettings()['requested_order_note'] ?? ''));
+
+        $note = $opening !== ''
+            ? sprintf('[Polski] #%d %s', $request->id, $opening)
+            : sprintf(
+                /* translators: %d: declaration id */
+                __('[Polski] Withdrawal request #%d filed by customer.', 'polski'),
+                $request->id,
+            );
 
         if ($resolved !== []) {
             $lines = [];
@@ -668,6 +719,14 @@ final class WithdrawalService implements Bootable, HasHooks
      */
     public function addWithdrawalAction(array $actions, \WC_Order $order): array
     {
+        // WooCommerce 10.9 started rendering these actions in order-details.php,
+        // which is also the order-received (thank you) screen. Offering "withdraw
+        // from contract" the second a customer finishes paying is not what the
+        // documentation describes, and the button belongs on My Account - Orders.
+        if (function_exists('is_order_received_page') && is_order_received_page()) {
+            return $actions;
+        }
+
         if ($this->isEligible($order)) {
             $actions['polski_withdraw'] = [
                 'url' => wp_nonce_url(
@@ -708,13 +767,17 @@ final class WithdrawalService implements Bootable, HasHooks
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $orderId = (int) $_GET['polski_withdrawal'];
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $nonce = sanitize_text_field(wp_unslash($_GET['_wpnonce'] ?? ''));
 
-        if (! wp_verify_nonce($nonce, 'polski_withdrawal_' . $orderId)) {
-            wc_add_notice((string) ($this->getSettings()['invalid_nonce_text'] ?? __('Oops, something went wrong on our side. Please try again!', 'polski')), 'error');
-            return;
-        }
+        // No nonce is required to REACH the form. This request only renders it;
+        // the ownership check below is the authorisation, and the POST that
+        // actually creates the declaration carries its own nonce
+        // (polski_submit_withdrawal_<id>), verified further down.
+        //
+        // Requiring one here broke the link in the order email: the email CTA
+        // never appended a nonce, so a logged-in customer clicking it was told
+        // "something went wrong on our side" and could not start a withdrawal at
+        // all. A nonce would have been the wrong fix anyway, because it expires
+        // within a day and an order email is opened later than that.
 
         $order = wc_get_order($orderId);
 
@@ -723,8 +786,10 @@ final class WithdrawalService implements Bootable, HasHooks
             return;
         }
 
-        // Verify ownership.
-        if ($order->get_customer_id() !== get_current_user_id()) {
+        // Verify ownership. A guest order has customer id 0 and so does a
+        // logged-out visitor, so 0 === 0 must not count as owning it. Guests
+        // prove the order through the lookup page and its email link instead.
+        if (get_current_user_id() === 0 || $order->get_customer_id() !== get_current_user_id()) {
             wc_add_notice((string) ($this->getSettings()['permission_error_text'] ?? __('You do not have permission to withdraw from this order.', 'polski')), 'error');
             return;
         }
@@ -733,13 +798,13 @@ final class WithdrawalService implements Bootable, HasHooks
             ? strtoupper(sanitize_key((string) wp_unslash($_SERVER['REQUEST_METHOD'])))
             : 'GET';
 
-        // Step 1: GET → render the form (items + reason).
+        // Step 1: GET > render the form (items + reason).
         if ($requestMethod !== 'POST') {
             $this->renderItemSelectionForm($order);
             exit;
         }
 
-        // Step 2: POST → verify submission nonce and create the request.
+        // Step 2: POST > verify submission nonce and create the request.
         // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified immediately below.
         $submitNonce = isset($_POST['polski_submit_nonce'])
             ? sanitize_text_field(wp_unslash((string) $_POST['polski_submit_nonce']))
@@ -816,7 +881,8 @@ final class WithdrawalService implements Bootable, HasHooks
 
         $selection = [];
         // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce verified by caller.
-        foreach ((array) wp_unslash($_POST['polski_items']) as $itemId => $qty) {
+        $rawItems = array_map('sanitize_text_field', (array) wp_unslash($_POST['polski_items']));
+        foreach ($rawItems as $itemId => $qty) {
             $itemId = (int) $itemId;
             $qty = is_numeric($qty) ? (float) $qty : 0.0;
 
@@ -856,7 +922,7 @@ final class WithdrawalService implements Bootable, HasHooks
             exit;
         }
 
-        if ($order->get_customer_id() !== get_current_user_id()) {
+        if (get_current_user_id() === 0 || $order->get_customer_id() !== get_current_user_id()) {
             wc_add_notice(__('You do not have permission to withdraw from this order.', 'polski'), 'error');
             wp_safe_redirect(wc_get_account_endpoint_url('orders'));
             exit;
@@ -870,7 +936,7 @@ final class WithdrawalService implements Bootable, HasHooks
 
         // POST: process the confirmed withdrawal.
         $requestMethod = isset($_SERVER['REQUEST_METHOD'])
-            ? sanitize_key((string) wp_unslash($_SERVER['REQUEST_METHOD']))
+            ? strtoupper(sanitize_key((string) wp_unslash($_SERVER['REQUEST_METHOD'])))
             : '';
         if (
             $requestMethod === 'POST'
@@ -976,9 +1042,12 @@ final class WithdrawalService implements Bootable, HasHooks
     }
 
     /**
-     * Return the timestamp that starts the withdrawal countdown for the given order.
-     * Priority: explicit clock-start meta (set when entering a trigger status) ->
-     * date_completed -> date_created.
+     * Return the timestamp that starts the withdrawal countdown for the given order:
+     * the clock-start meta (set when entering a trigger status), else the
+     * completion date, else null (the countdown has not started).
+     *
+     * The creation date is not a fallback: counting from it closed the window
+     * on orders still in processing after 14 days.
      */
     public function getClockStart(\WC_Order $order): ?\WC_DateTime
     {
@@ -995,11 +1064,8 @@ final class WithdrawalService implements Bootable, HasHooks
         }
 
         $completed = $order->get_date_completed();
-        if ($completed !== null) {
-            return $completed;
-        }
 
-        return $order->get_date_created();
+        return $completed instanceof \WC_DateTime ? $completed : null;
     }
 
     /**

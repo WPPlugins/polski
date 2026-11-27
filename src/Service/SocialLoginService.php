@@ -5,6 +5,7 @@ namespace Polski\Service;
 
 defined('ABSPATH') || exit;
 
+use Polski\Util\SafeHttp;
 use Polski\Admin\ModulesPage;
 use Polski\Contract\HasHooks;
 
@@ -20,8 +21,14 @@ use Polski\Contract\HasHooks;
 final class SocialLoginService implements HasHooks
 {
     private const OPTION = 'polski_social_login';
-    private const META_PROVIDER = '_polski_social_provider';
     private const META_PROVIDER_ID = '_polski_social_id';
+
+    /**
+     * Why the last sign-in attempt was refused, for the notice shown to the
+     * visitor. "Could not create your account" is wrong and unactionable when
+     * the real answer is "use your password".
+     */
+    private string $refusal = '';
 
     public function registerHooks(): void
     {
@@ -35,13 +42,16 @@ final class SocialLoginService implements HasHooks
         // Display login buttons.
         add_action('woocommerce_login_form_end', [$this, 'renderButtons']);
         add_action('woocommerce_after_checkout_billing_form', [$this, 'renderButtonsCheckout']);
+        // The Checkout block fires none of the classic checkout hooks.
+        add_filter('render_block_woocommerce/checkout', [$this, 'prependToCheckoutBlock']);
         add_action('login_form', [$this, 'renderButtons']);
 
         // Register REST endpoint for OAuth redirect.
         add_action('rest_api_init', [$this, 'registerRoutes']);
 
         // Enqueue minimal CSS.
-        add_action('wp_enqueue_scripts', [$this, 'enqueueStyles']);
+        // After CheckoutHooks registers polski-frontend (priority 10), or the inline CSS is dropped.
+        add_action('wp_enqueue_scripts', [$this, 'enqueueStyles'], 20);
     }
 
     /**
@@ -124,6 +134,21 @@ final class SocialLoginService implements HasHooks
         $this->renderButtons();
     }
 
+    /**
+     * @param string|mixed $content
+     */
+    public function prependToCheckoutBlock(mixed $content): mixed
+    {
+        if (! is_string($content)) {
+            return $content;
+        }
+
+        ob_start();
+        $this->renderButtonsCheckout();
+
+        return (string) ob_get_clean() . $content;
+    }
+
     public function enqueueStyles(): void
     {
         if (! is_account_page() && ! is_checkout()) {
@@ -192,7 +217,7 @@ final class SocialLoginService implements HasHooks
         $state = sanitize_text_field((string) wp_unslash($_GET['state'] ?? ''));
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
 
-        if (! wp_verify_nonce($state, 'polski_social_' . $provider)) {
+        if (! $this->consumeState($state, $provider)) {
             wc_add_notice(__('Social login verification failed. Please try again.', 'polski'), 'error');
             wp_safe_redirect(wc_get_account_endpoint_url('dashboard'));
             exit;
@@ -220,7 +245,7 @@ final class SocialLoginService implements HasHooks
         $user = $this->findOrCreateUser($provider, $profile);
 
         if (! $user) {
-            wc_add_notice(__('Could not create your account. Please try again.', 'polski'), 'error');
+            wc_add_notice($this->refusal !== '' ? $this->refusal : __('Could not create your account. Please try again.', 'polski'), 'error');
             wp_safe_redirect(wc_get_account_endpoint_url('dashboard'));
             exit;
         }
@@ -242,7 +267,87 @@ final class SocialLoginService implements HasHooks
         exit;
     }
 
-    // ── OAuth URL builders ─���────────────────────────────
+    // ── The OAuth state ────────────────────────────────
+
+    private const STATE_COOKIE = 'polski_social_state';
+    private const STATE_TTL = 900; // 15 minutes is longer than any real sign-in.
+
+    /**
+     * Mint a single-use state and tie it to THIS browser.
+     *
+     * This used to be wp_create_nonce('polski_social_' . $provider). For a
+     * logged-out visitor WordPress derives a nonce from user id 0 and an empty
+     * session token, so every anonymous visitor received the same value for
+     * twelve hours, and the public REST route that starts the flow handed it to
+     * anyone who asked. An attacker could therefore begin a sign-in, keep the
+     * unused authorisation code, and send a victim a callback URL carrying that
+     * code and the shared state: the victim's browser would accept it and log
+     * the victim in to the ATTACKER's account, where every address and order
+     * they went on to enter belonged to the attacker. A state is only worth
+     * anything if it proves the callback belongs to the browser that started
+     * the flow, which is what the cookie below does.
+     */
+    private function issueState(string $provider): string
+    {
+        $state = wp_generate_password(32, false);
+        set_transient('polski_social_state_' . $state, $provider, self::STATE_TTL);
+
+        // Lax is deliberate and is the strictest value that still works: the
+        // provider returns the visitor by a top-level GET navigation, which Lax
+        // allows and Strict would drop, leaving every sign-in broken.
+        setcookie(
+            self::STATE_COOKIE,
+            $state,
+            [
+                'expires' => time() + self::STATE_TTL,
+                'path' => defined('COOKIEPATH') ? COOKIEPATH : '/',
+                'domain' => defined('COOKIE_DOMAIN') ? COOKIE_DOMAIN : '',
+                'secure' => is_ssl(),
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]
+        );
+
+        return $state;
+    }
+
+    /**
+     * Accept the state once, from the browser that was issued it.
+     */
+    private function consumeState(string $state, string $provider): bool
+    {
+        if ('' === $state) {
+            return false;
+        }
+
+        $cookie = isset($_COOKIE[self::STATE_COOKIE])
+            ? sanitize_text_field((string) wp_unslash($_COOKIE[self::STATE_COOKIE]))
+            : '';
+
+        // Clear the cookie whatever happens: a state is good for one attempt.
+        setcookie(
+            self::STATE_COOKIE,
+            '',
+            [
+                'expires' => time() - 3600,
+                'path' => defined('COOKIEPATH') ? COOKIEPATH : '/',
+                'domain' => defined('COOKIE_DOMAIN') ? COOKIE_DOMAIN : '',
+                'secure' => is_ssl(),
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]
+        );
+
+        $stored = get_transient('polski_social_state_' . $state);
+        delete_transient('polski_social_state_' . $state);
+
+        return '' !== $cookie
+            && hash_equals($cookie, $state)
+            && is_string($stored)
+            && $stored === $provider;
+    }
+
+    // ── OAuth URL builders ─────────────────────────────
 
     private function getOAuthUrl(string $provider): string
     {
@@ -252,7 +357,7 @@ final class SocialLoginService implements HasHooks
     private function buildProviderAuthUrl(string $provider): ?string
     {
         $settings = $this->getSettings();
-        $state = wp_create_nonce('polski_social_' . $provider);
+        $state = $this->issueState($provider);
         $callbackUrl = add_query_arg([
             'polski_social_callback' => '1',
             'provider' => $provider,
@@ -346,11 +451,13 @@ final class SocialLoginService implements HasHooks
     private function getUserProfile(string $provider, string $accessToken): ?array
     {
         if ($provider === 'google') {
-            $response = wp_remote_get('https://www.googleapis.com/oauth2/v2/userinfo', [
+            // Retried once on a timeout or a 5xx. Reading the profile of an already-authenticated user.
+            $response = SafeHttp::get('https://www.googleapis.com/oauth2/v2/userinfo', [
                 'headers' => ['Authorization' => 'Bearer ' . $accessToken],
             ]);
         } elseif ($provider === 'facebook') {
-            $response = wp_remote_get('https://graph.facebook.com/v18.0/me?' . http_build_query([
+            // Retried once on a timeout or a 5xx. Reading the profile of an already-authenticated user.
+            $response = SafeHttp::get('https://graph.facebook.com/v18.0/me?' . http_build_query([
                 'fields' => 'id,name,email,first_name,last_name',
                 'access_token' => $accessToken,
             ]));
@@ -368,7 +475,13 @@ final class SocialLoginService implements HasHooks
             return null;
         }
 
+        // Google reports whether it has actually verified the address; Facebook
+        // only ever returns one it has confirmed, so absence of the field there
+        // is not absence of verification.
+        $verified = $provider === 'facebook' || ! empty($data['verified_email']) || ! empty($data['email_verified']);
+
         return [
+            'email_verified' => $verified ? '1' : '',
             'email' => sanitize_email($data['email']),
             'name' => sanitize_text_field($data['name'] ?? ''),
             'first_name' => sanitize_text_field($data['first_name'] ?? $data['given_name'] ?? ''),
@@ -377,7 +490,7 @@ final class SocialLoginService implements HasHooks
         ];
     }
 
-    // ── User management ──��──────────────────────────────
+    // ── User management ────────────────────────────────
 
     /**
      * @param array<string, string> $profile
@@ -397,12 +510,31 @@ final class SocialLoginService implements HasHooks
             return $users[0];
         }
 
+        // An address the provider has not verified proves nothing. Matching on it
+        // handed the matching WordPress account, already logged in, to whoever
+        // could register with the provider claiming somebody else's address.
+        if (empty($profile['email_verified'])) {
+            $this->refusal = __('Your social account does not have a confirmed email address, so it cannot be used to sign in here.', 'polski');
+
+            return null;
+        }
+
         // Check if user exists by email.
         $existing = get_user_by('email', $profile['email']);
 
         if ($existing) {
+            // A verified address still does not justify silently inheriting an
+            // account that can change the site. Anyone who ever gains control of
+            // that mailbox would otherwise arrive as the shop owner. Customers
+            // link freely; anyone with editing rights signs in the ordinary way
+            // and can link afterwards from their profile.
+            if (user_can($existing, 'edit_posts')) {
+                $this->refusal = __('This email belongs to a site account. Please sign in with your username and password.', 'polski');
+
+                return null;
+            }
+
             // Link social account to existing user.
-            update_user_meta($existing->ID, self::META_PROVIDER, $provider);
             update_user_meta($existing->ID, self::META_PROVIDER_ID, $provider . ':' . $profile['provider_id']);
 
             return $existing;
@@ -435,7 +567,6 @@ final class SocialLoginService implements HasHooks
             'role' => 'customer',
         ]);
 
-        update_user_meta($userId, self::META_PROVIDER, $provider);
         update_user_meta($userId, self::META_PROVIDER_ID, $provider . ':' . $profile['provider_id']);
 
         // WooCommerce billing fields.

@@ -16,6 +16,11 @@ use Polski\Contract\HasHooks;
  */
 final class OrderExportService implements HasHooks
 {
+    /**
+     * How many orders the CSV export hydrates per query.
+     */
+    private const EXPORT_BATCH_SIZE = 200;
+
     public function registerHooks(): void
     {
         if (! ModulesPage::isModuleEnabled('order_export')) {
@@ -29,7 +34,7 @@ final class OrderExportService implements HasHooks
     public function addAdminPage(): void
     {
         add_submenu_page(
-            'woocommerce',
+            'polski',
             __('Order Export', 'polski'),
             __('Order Export', 'polski'),
             'view_woocommerce_reports',
@@ -147,10 +152,10 @@ final class OrderExportService implements HasHooks
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- Admin referer verified above.
         $dateFrom = isset($_POST['date_from'])
             ? sanitize_text_field((string) wp_unslash($_POST['date_from']))
-            : wp_date('Y-m-01');
+            : (string) wp_date('Y-m-01');
         $dateTo = isset($_POST['date_to'])
             ? sanitize_text_field((string) wp_unslash($_POST['date_to']))
-            : wp_date('Y-m-d');
+            : (string) wp_date('Y-m-d');
 
         $statuses = ['wc-processing', 'wc-completed'];
         if (isset($_POST['statuses']) && is_array($_POST['statuses'])) {
@@ -174,38 +179,126 @@ final class OrderExportService implements HasHooks
 
         update_option('polski_order_export_fields', $fields);
 
-        $orders = wc_get_orders([
+        // The whole file is built into a temporary file before a single byte of
+        // it goes out. While the export streamed straight to php://output, a
+        // fatal, an exhausted memory limit or a hit time limit arrived as HTTP
+        // 200 with a short CSV attached, which looks like a complete export.
+        // Nothing below the headers can produce a visible error page, so the
+        // work happens above them.
+        $output = tmpfile();
+
+        if ($output === false) {
+            wp_die(esc_html__('The export could not create a temporary file.', 'polski'));
+        }
+
+        $this->writeCsv($output, $fields, $this->collectOrderIds($statuses, $dateFrom, $dateTo));
+
+        $filename = 'orders_' . $dateFrom . '_' . $dateTo . '.csv';
+
+        // No Content-Length. The size of the file is not the size of the
+        // response. If anything already wrote into an output buffer that is
+        // still open - a notice, another plugin - those bytes go out in front
+        // of the CSV, and the browser stops reading at the length this header
+        // promised, which cuts the same number of bytes off the end of the
+        // file. Measured on PHP 8.4: a 383-byte CSV behind a 67-byte notice
+        // arrives as 383 bytes ending mid-row. Without the header the whole
+        // response arrives. WooCommerce's own CSV exporter sends no length
+        // either, and neither did 1.37.3. It bought a progress bar.
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+
+        echo "\xEF\xBB\xBF"; // BOM.
+
+        rewind($output);
+        fpassthru($output);
+        fclose($output); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- tmpfile() stream for a CSV download, WP_Filesystem does not apply
+
+        exit;
+    }
+
+    /**
+     * The IDs of every order in the range, read in one query as a snapshot.
+     *
+     * Only IDs are held here, not hydrated orders, and the list is what the CSV
+     * is written from. That is what makes the export immune to writes that land
+     * while it runs: an order placed, trashed or moved out of the range after
+     * this query cannot shift a page boundary, because there are no page
+     * boundaries left to shift.
+     *
+     * @param  array<string> $statuses
+     * @return list<int>
+     */
+    public function collectOrderIds(array $statuses, string $dateFrom, string $dateTo): array
+    {
+        $ids = wc_get_orders([
             'limit' => -1,
+            'return' => 'ids',
             'status' => $statuses,
             'date_created' => $dateFrom . '...' . $dateTo . ' 23:59:59',
             'orderby' => 'date',
             'order' => 'DESC',
         ]);
-        $orders = is_array($orders) ? $orders : [];
 
-        $filename = 'orders_' . $dateFrom . '_' . $dateTo . '.csv';
+        $snapshot = [];
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="' . $filename . '"');
-        header('Pragma: no-cache');
-
-        $output = fopen('php://output', 'w');
-        if ($output === false) {
-            exit;
+        foreach (is_array($ids) ? $ids : [] as $id) {
+            // 'return' => 'ids' gives integers, but a filter on the query can
+            // hand back the orders themselves.
+            $snapshot[] = $id instanceof \WC_Order ? $id->get_id() : (int) $id;
         }
 
-        echo "\xEF\xBB\xBF"; // BOM.
+        return $snapshot;
+    }
 
+    /**
+     * Write the export to an open stream, hydrating the snapshot in batches.
+     *
+     * @param resource      $output
+     * @param array<string> $fields
+     * @param list<int>     $orderIds
+     */
+    public function writeCsv($output, array $fields, array $orderIds): void
+    {
         // Header row.
         $headers = array_map(fn ($f) => $this->getFieldLabel($f), $fields);
         fputcsv($output, $headers, ';');
 
-        foreach ($orders as $order) {
-            $row = array_map(fn ($f) => $this->getFieldValue($order, $f), $fields);
-            fputcsv($output, $row, ';');
+        /**
+         * Number of orders hydrated per query while building the CSV.
+         *
+         * @param int $batchSize
+         */
+        $batchSize = (int) apply_filters('polski/order_export/batch_size', self::EXPORT_BATCH_SIZE);
+
+        if ($batchSize < 1) {
+            $batchSize = self::EXPORT_BATCH_SIZE;
         }
 
-        exit;
+        foreach (array_chunk($orderIds, $batchSize) as $chunk) {
+            $orders = wc_get_orders([
+                'limit' => count($chunk),
+                'post__in' => $chunk,
+            ]);
+
+            $byId = [];
+
+            foreach (is_array($orders) ? $orders : [] as $order) {
+                $byId[(int) $order->get_id()] = $order;
+            }
+
+            foreach ($chunk as $orderId) {
+                if (! isset($byId[$orderId])) {
+                    // Deleted or trashed between the snapshot and this batch.
+                    // There is nothing left to read, so the row is dropped; no
+                    // other row moves, because the snapshot fixed their places.
+                    continue;
+                }
+
+                $row = array_map(fn ($f) => $this->getFieldValue($byId[$orderId], $f), $fields);
+                fputcsv($output, \Polski\Util\Csv::row($row), ';');
+            }
+        }
     }
 
     private function getFieldLabel(string $field): string

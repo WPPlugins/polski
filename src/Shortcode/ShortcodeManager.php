@@ -15,6 +15,7 @@ use Polski\Service\ProductInfoService;
 use Polski\Service\WithdrawalService;
 use Polski\Service\CompareService;
 use Polski\Service\WishlistService;
+use Polski\Util\ProductVisibility;
 use Polski\Util\TemplateLoader;
 
 /**
@@ -36,6 +37,7 @@ final class ShortcodeManager implements HasHooks
     {
         add_shortcode('polski_unit_price', [$this, 'unitPrice']);
         add_shortcode('polski_delivery_time', [$this, 'deliveryTime']);
+        add_shortcode('polski_delivery_estimate', [$this, 'deliveryEstimate']);
         add_shortcode('polski_omnibus_price', [$this, 'omnibusPrice']);
         add_shortcode('polski_tax_notice', [$this, 'taxNotice']);
         add_shortcode('polski_shipping_notice', [$this, 'shippingNotice']);
@@ -82,6 +84,20 @@ final class ShortcodeManager implements HasHooks
         }
 
         return $this->container()->get(DeliveryTimeService::class)->getDeliveryTimeHtml($product);
+    }
+
+    /** @param ShortcodeAtts $atts */
+    public function deliveryEstimate(array|string $atts = []): string
+    {
+        $product = $this->resolveProduct($atts);
+        if ($product === null) {
+            return '';
+        }
+
+        // The script empties the line in a cached page once its cutoff passed.
+        wp_enqueue_script('polski-delivery-estimate');
+
+        return $this->container()->get(\Polski\Service\DeliveryEstimateService::class)->getHtml($product);
     }
 
     /** @param ShortcodeAtts $atts */
@@ -140,7 +156,7 @@ final class ShortcodeManager implements HasHooks
 
         return sprintf(
             '<div class="polski-safety-instructions"><span class="polski-safety-instructions__label">%s:</span> %s</div>',
-            esc_html__('Instrukcje bezpieczeństwa', 'polski'),
+            esc_html__('Safety instructions', 'polski'),
             esc_html($instructions),
         );
     }
@@ -240,18 +256,22 @@ final class ShortcodeManager implements HasHooks
         $orderId = (int) $atts['order_id'];
 
         if ($orderId <= 0) {
-            return '<p>' . esc_html__('Proszę podać numer zamówienia.', 'polski') . '</p>';
+            return '<p>' . esc_html__('Please enter the order number.', 'polski') . '</p>';
         }
 
         $order = wc_get_order($orderId);
-        if (! $order instanceof \WC_Order) {
-            return '<p>' . esc_html__('Niestety, nie udało nam się znaleźć takiego zamówienia.', 'polski') . '</p>';
+
+        // The order id comes from page content, so only the order's owner or a
+        // shop manager may see it. Anyone else gets the unknown-order answer,
+        // which tells them nothing about whether the order exists.
+        if (! $order instanceof \WC_Order || ! $this->canSeeOrder($order)) {
+            return '<p>' . esc_html__('We could not find that order.', 'polski') . '</p>';
         }
 
         $service = $this->container()->get(WithdrawalService::class);
 
         if (! $service->isEligible($order)) {
-            return '<p>' . esc_html__('To zamówienie nie kwalifikuje się do odstąpienia.', 'polski') . '</p>';
+            return '<p>' . esc_html__('This order does not qualify for withdrawal.', 'polski') . '</p>';
         }
 
         $templateLoader = $this->container()->get(TemplateLoader::class);
@@ -266,8 +286,13 @@ final class ShortcodeManager implements HasHooks
     /** @param ShortcodeAtts $atts */
     public function complaints(array|string $atts = []): string
     {
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('dispute_resolution')) {
+            return '';
+        }
+
         $settings = get_option('polski_general', []);
-        $text = is_array($settings) ? ($settings['dispute_resolution_text'] ?? '') : '';
+        $text = is_array($settings) ? (string) ($settings['dispute_resolution_text'] ?? '') : '';
+        $text = \Polski\Service\DisputeResolutionService::usableText($text);
 
         if ($text === '') {
             return '';
@@ -303,7 +328,7 @@ final class ShortcodeManager implements HasHooks
         $defaults = [
             'class' => 'polski-compare-count',
             /* translators: %d: number of products in the compare list */
-            'template' => __('Porównaj (%d)', 'polski'),
+            'template' => __('Compare (%d)', 'polski'),
             'hide_when_empty' => 'no',
         ];
         $atts = array_merge($defaults, $atts);
@@ -343,7 +368,7 @@ final class ShortcodeManager implements HasHooks
 
         return sprintf(
             '<div class="polski-payment-methods"><h4>%s</h4><ul>%s</ul></div>',
-            esc_html__('Dostępne metody płatności', 'polski'),
+            esc_html__('Available payment methods', 'polski'),
             $items,
         );
     }
@@ -419,11 +444,22 @@ final class ShortcodeManager implements HasHooks
 
         if ($productId > 0) {
             $product = wc_get_product($productId);
-            return $product instanceof \WC_Product ? $product : null;
+            return $product instanceof \WC_Product && ProductVisibility::canView($productId) ? $product : null;
         }
 
         global $product;
         return $product instanceof \WC_Product ? $product : null;
+    }
+
+    private function canSeeOrder(\WC_Order $order): bool
+    {
+        // A guest order has customer id 0 and so does a logged-out visitor.
+        $userId = get_current_user_id();
+        if ($userId > 0 && $order->get_customer_id() === $userId) {
+            return true;
+        }
+
+        return current_user_can('edit_shop_order', $order->get_id()) || current_user_can('manage_woocommerce');
     }
 
     private function container(): \Polski\Container

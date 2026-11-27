@@ -135,7 +135,7 @@ final class AbilitiesService implements HasHooks
                 ];
             },
             'permission_callback' => [$this, 'canReadOrders'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -169,7 +169,10 @@ final class AbilitiesService implements HasHooks
                                 'quantity_total' => ['type' => 'number'],
                                 'quantity_remaining' => ['type' => 'number'],
                                 'line_total' => ['type' => 'number'],
+                                'line_tax' => ['type' => 'number'],
                                 'currency' => ['type' => 'string'],
+                                'is_exempt' => ['type' => 'boolean'],
+                                'exempt_reason' => ['type' => 'string'],
                             ],
                         ],
                     ],
@@ -183,7 +186,7 @@ final class AbilitiesService implements HasHooks
                 return ['items' => $this->withdrawal->getRemainingItems($order)];
             },
             'permission_callback' => [$this, 'canReadOrders'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -224,7 +227,7 @@ final class AbilitiesService implements HasHooks
                 ];
             },
             'permission_callback' => [$this, 'canReadOrders'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -391,7 +394,7 @@ final class AbilitiesService implements HasHooks
                 return ['items' => array_map(static fn ($r) => $r->toArray(), $rows)];
             },
             'permission_callback' => [$this, 'canManageOrders'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -405,7 +408,7 @@ final class AbilitiesService implements HasHooks
             'output_schema' => ['type' => 'object', 'properties' => ['html' => ['type' => 'string']]],
             'execute_callback' => fn (): array => ['html' => $this->annex->getInfoHtml()],
             'permission_callback' => '__return_true',
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -419,7 +422,7 @@ final class AbilitiesService implements HasHooks
             'output_schema' => ['type' => 'object', 'properties' => ['html' => ['type' => 'string']]],
             'execute_callback' => fn (): array => ['html' => $this->annex->getFormHtml()],
             'permission_callback' => '__return_true',
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -445,7 +448,7 @@ final class AbilitiesService implements HasHooks
             ],
             'execute_callback' => function (array $input): array {
                 $product = wc_get_product((int) ($input['product_id'] ?? 0));
-                if (! $product instanceof \WC_Product) {
+                if (! $product instanceof \WC_Product || ! \Polski\Util\ProductVisibility::canView($product->get_id())) {
                     return ['exempt' => false, 'reason' => ''];
                 }
                 return [
@@ -454,7 +457,7 @@ final class AbilitiesService implements HasHooks
                 ];
             },
             'permission_callback' => '__return_true',
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -468,7 +471,7 @@ final class AbilitiesService implements HasHooks
             'output_schema' => ['type' => 'object'],
             'execute_callback' => fn (): array => $this->pageCompliance->check(LegalPageType::Privacy)->toArray(),
             'permission_callback' => [$this, 'canManageOptions'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -476,13 +479,13 @@ final class AbilitiesService implements HasHooks
     {
         wp_register_ability('polski/compliance-check-terms', [
             'label' => __('Audit Terms (Regulamin) page', 'polski'),
-            'description' => __('Runs UŚUDE + Ustawa o prawach konsumenta rules against the configured Terms page.', 'polski'),
+            'description' => __('Runs the UŚUDE and Consumer Rights Act rules against the configured terms page.', 'polski'),
             'category' => 'polski-compliance',
             'input_schema' => ['type' => 'object', 'properties' => []],
             'output_schema' => ['type' => 'object'],
             'execute_callback' => fn (): array => $this->pageCompliance->check(LegalPageType::Terms)->toArray(),
             'permission_callback' => [$this, 'canManageOptions'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -504,7 +507,7 @@ final class AbilitiesService implements HasHooks
                 return $this->pageCompliance->checkCookieBanner($url !== '' ? $url : null)->toArray();
             },
             'permission_callback' => [$this, 'canManageOptions'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -542,7 +545,7 @@ final class AbilitiesService implements HasHooks
                 ];
             },
             'permission_callback' => '__return_true',
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -566,7 +569,7 @@ final class AbilitiesService implements HasHooks
                 'pages' => $this->legalPages->getConfigurationStatus(),
             ],
             'permission_callback' => [$this, 'canManageOptions'],
-            'meta' => ['show_in_rest' => true, 'readonly' => true],
+            'meta' => ['show_in_rest' => true, 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true]],
         ]);
     }
 
@@ -580,8 +583,22 @@ final class AbilitiesService implements HasHooks
         return current_user_can('manage_options') || current_user_can('manage_woocommerce');
     }
 
-    public function canReadOrders(): bool
+    /**
+     * A shop manager may read any order; a customer only their own. Being
+     * logged in is not enough: it let any customer read another customer's
+     * order items by guessing an order id.
+     *
+     * @param mixed $input The ability input.
+     */
+    public function canReadOrders($input = null): bool
     {
-        return current_user_can('manage_woocommerce') || get_current_user_id() > 0;
+        if (current_user_can('manage_woocommerce')) {
+            return true;
+        }
+
+        $userId = get_current_user_id();
+        $order = is_array($input) ? wc_get_order((int) ($input['order_id'] ?? 0)) : null;
+
+        return $userId > 0 && $order instanceof \WC_Order && $order->get_customer_id() === $userId;
     }
 }

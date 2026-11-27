@@ -28,6 +28,12 @@ final class WithdrawalSiteHealthService implements HasHooks
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         add_filter('site_status_tests', [$this, 'registerTests']);
     }
 
@@ -111,7 +117,7 @@ final class WithdrawalSiteHealthService implements HasHooks
             __('No trigger statuses configured for the withdrawal clock.', 'polski'),
             sprintf(
                 /* translators: %s = settings page URL */
-                __('Without a trigger status, the 14-day withdrawal countdown never starts and no order is eligible. Open <a href="%s">Polski › Withdrawal settings</a> and tick at least one status (commonly "Completed" or "Delivered").', 'polski'),
+                __('Without a trigger status, the 14-day withdrawal countdown never starts, so the withdrawal function stays open on completed orders without a deadline. Open <a href="%s">Polski › Withdrawal settings</a> and tick at least one status (commonly "Completed" or "Delivered").', 'polski'),
                 esc_url($settingsUrl),
             ),
         );

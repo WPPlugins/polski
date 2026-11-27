@@ -3,62 +3,123 @@
  *
  * Minimal footprint - only structural styles.
  * Colors inherit from the theme. No render-blocking impact.
+ *
+ * Presentation tokens live on :root so themes can override them without
+ * editing this file. Logical properties (margin-block, etc.) keep spacing
+ * correct in RTL contexts. No computed values or strings live here -
+ * markup and amounts are produced server-side; this file is look-and-feel only.
  */
+
+:root {
+    --polski-fs-meta: clamp(0.78em, 0.74em + 0.2vw, 0.85em);
+    --polski-color-meta: #666;
+    --polski-color-meta-soft: #888;
+    --polski-color-meta-strong: #555;
+    --polski-color-exempt: #b36b00;
+    --polski-color-link: #666;
+    --polski-color-link-hover: #333;
+    --polski-surface-soft: #f8f8f8;
+    --polski-surface-card: #fafafa;
+    --polski-line-soft: #eee;
+    --polski-radius-xs: 3px;
+    --polski-radius-sm: 4px;
+}
+
+/* Dark values follow the page's color-scheme (set by the theme), not the OS.
+   Custom properties accept any value, so the light-dark() tokens sit behind
+   @supports: older browsers keep the plain light tokens above. */
+@supports (color: light-dark(white, black)) {
+    :root {
+        --polski-color-meta: light-dark(#666, #b8bbc4);
+        --polski-color-meta-soft: light-dark(#888, #9aa0aa);
+        --polski-color-meta-strong: light-dark(#555, #c4c8d0);
+        --polski-color-exempt: light-dark(#b36b00, #e0a040);
+        --polski-color-link: light-dark(#666, #b8bbc4);
+        --polski-color-link-hover: light-dark(#333, #eceae7);
+        --polski-surface-soft: light-dark(#f8f8f8, #26282e);
+        --polski-surface-card: light-dark(#fafafa, #1e1f24);
+        --polski-line-soft: light-dark(#eee, #3a3d45);
+    }
+}
+
+/* Fallback for browsers without light-dark(): the previous OS-based dark mode. */
+@supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+        :root {
+            --polski-color-meta: #b8bbc4;
+            --polski-color-meta-soft: #9aa0aa;
+            --polski-color-meta-strong: #c4c8d0;
+            --polski-color-exempt: #e0a040;
+            --polski-color-link: #b8bbc4;
+            --polski-color-link-hover: #eceae7;
+            --polski-surface-soft: #26282e;
+            --polski-surface-card: #1e1f24;
+            --polski-line-soft: #3a3d45;
+        }
+    }
+}
 
 /* === Product display elements === */
 
 .polski-unit-price {
-    font-size: 0.85em;
-    color: #666;
-    margin: 4px 0;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta);
+    margin-block: 4px;
 }
 
 .polski-omnibus-price {
-    font-size: 0.8em;
-    color: #888;
-    margin: 4px 0;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-soft);
+    margin-block: 4px;
     padding: 4px 8px;
-    background: #f8f8f8;
-    border-radius: 3px;
+    background: var(--polski-surface-soft);
+    border-radius: var(--polski-radius-xs);
 }
 
 .polski-delivery-time {
-    font-size: 0.85em;
-    color: #555;
-    margin: 6px 0;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-strong);
+    margin-block: 6px;
 }
 
 .polski-delivery-time__text::before {
     content: "\1F4E6"; /* package emoji */
-    margin-right: 4px;
+    margin-inline-end: 4px;
 }
 
 .polski-tax-info {
-    font-size: 0.8em;
-    color: #888;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-soft);
     display: block;
-    margin: 2px 0;
+    margin-block: 2px;
 }
 
 .polski-tax-info--exempt {
-    color: #b36b00;
+    color: var(--polski-color-exempt);
     font-style: italic;
 }
 
 .polski-shipping-notice {
-    font-size: 0.8em;
+    font-size: var(--polski-fs-meta);
     display: block;
-    margin: 2px 0;
+    margin-block: 2px;
 }
 
 .polski-shipping-notice a {
-    color: #666;
+    color: var(--polski-color-link);
     text-decoration: underline;
     text-decoration-style: dotted;
+    transition: color 0.15s ease;
 }
 
 .polski-shipping-notice a:hover {
-    color: #333;
+    color: var(--polski-color-link-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .polski-shipping-notice a {
+        transition: none;
+    }
 }
 
 /* === Manufacturer / GPSR === */
@@ -69,9 +130,9 @@
 .polski-safety-instructions,
 .polski-power-supply,
 .polski-defect-description {
-    font-size: 0.85em;
-    color: #555;
-    margin: 4px 0;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-strong);
+    margin-block: 4px;
 }
 
 .polski-manufacturer__label,
@@ -95,25 +156,53 @@
 
 .polski-safety-docs ul li a::before {
     content: "\1F4CE"; /* paperclip */
-    margin-right: 4px;
+    margin-inline-end: 4px;
 }
 
 .polski-safety {
-    margin: 12px 0;
+    margin-block: 12px;
     padding: 10px;
-    background: #fafafa;
-    border: 1px solid #eee;
-    border-radius: 4px;
+    background: var(--polski-surface-card);
+    border: 1px solid var(--polski-line-soft);
+    border-radius: var(--polski-radius-sm);
+}
+
+/* === Environmental claims (anti-greenwashing) === */
+
+.polski-green-claim {
+    margin-block: 12px;
+    padding: 10px;
+    background: var(--polski-surface-card);
+    border: 1px solid var(--polski-line-soft);
+    border-radius: var(--polski-radius-sm);
+}
+
+.polski-green-claim__basis,
+.polski-green-claim__cert,
+.polski-green-claim__expiry {
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-strong);
+    margin-block: 4px;
+}
+
+.polski-green-claim__label {
+    font-weight: 600;
+}
+
+/* An expired certificate stays visible and is named as expired, rather than
+   quietly reading like current proof. */
+.polski-green-claim__expired {
+    font-weight: 600;
 }
 
 /* === Food module === */
 
 .polski-food-info {
-    margin: 12px 0;
+    margin-block: 12px;
     padding: 10px;
-    background: #fafafa;
-    border: 1px solid #eee;
-    border-radius: 4px;
+    background: var(--polski-surface-card);
+    border: 1px solid var(--polski-line-soft);
+    border-radius: var(--polski-radius-sm);
 }
 
 .polski-ingredients,
@@ -290,9 +379,215 @@
     font-style: italic;
 }
 
+/* === Consumer information (Directive 2024/825) === */
+
+.polski-consumer-info {
+    margin-block: 10px;
+    font-size: 0.85em;
+}
+
+.polski-consumer-info__legal {
+    margin-block: 0 6px;
+    color: #555;
+}
+
+.polski-consumer-info__list {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    margin: 0;
+}
+
+.polski-consumer-info__label {
+    font-weight: 600;
+    margin: 0;
+}
+
+.polski-consumer-info__value {
+    margin: 0;
+}
+
+/* === Product markings (medical device, adults only) === */
+
+.polski-product-markings {
+    display: grid;
+    gap: 8px;
+    margin-block: 12px;
+}
+
+.polski-product-markings__notice {
+    margin: 0;
+    padding: 10px 12px 10px 38px;
+    position: relative;
+    font-size: 0.85em;
+    line-height: 1.45;
+    border: 1px solid currentColor;
+    border-radius: 6px;
+}
+
+.polski-product-markings__notice::before {
+    position: absolute;
+    inset-inline-start: 12px;
+    inset-block-start: 9px;
+    font-size: 1.1em;
+    line-height: 1.2;
+}
+
+.polski-product-markings__notice--medical {
+    color: #0b5a7a;
+    background: #eff8fc;
+}
+
+.polski-product-markings__notice--medical::before {
+    content: "\271A"; /* heavy greek cross, the medical marker */
+}
+
+.polski-product-markings__notice--adults {
+    color: #7a3b00;
+    background: #fff6ec;
+}
+
+.polski-product-markings__notice--adults::before {
+    content: "18+";
+    font-size: 0.8em;
+    font-weight: 700;
+    inset-block-start: 11px;
+}
+
+@media (prefers-contrast: more) {
+    .polski-product-markings__notice {
+        border-width: 2px;
+    }
+}
+
 /* === Loop/archive page === */
 
 .products .polski-unit-price,
 .products .polski-omnibus-price {
     font-size: 0.75em;
+}
+
+/* === NIP lookup loading state === */
+
+.polski-nip-loading input {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-6.219-8.56'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px 16px;
+}
+
+
+/* === InPost parcel locker picker (classic and block checkout) === */
+
+.polski-inpost-picker {
+    margin-block: 0.5em 1em;
+}
+
+.polski-inpost-picker [hidden] {
+    display: none !important;
+}
+
+.polski-inpost-picker__chosen {
+    margin-block: 0 0.5em;
+}
+
+.polski-inpost-picker__panel {
+    margin-block-start: 0.75em;
+}
+
+.polski-inpost-picker__search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.polski-inpost-picker__search label {
+    font-size: var(--polski-fs-meta);
+    font-weight: 600;
+}
+
+.polski-inpost-picker__search input {
+    inline-size: 8em;
+    max-inline-size: 100%;
+    padding: 0.5em 0.6em;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font: inherit;
+}
+
+/* Themes style .button only inside their own forms; give the picker's
+   buttons a visible shape everywhere without overriding a theme that does. */
+.polski-inpost-picker__ui button.button {
+    padding: 0.5em 1em;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: var(--polski-fs-meta);
+    cursor: pointer;
+}
+
+.polski-inpost-picker__ui button.button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.polski-inpost-picker__status {
+    min-block-size: 1.5em;
+    margin-block: 0.5em;
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta-strong);
+}
+
+.polski-inpost-picker__list {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    max-block-size: 22em;
+    overflow-y: auto;
+}
+
+.polski-inpost-picker__legend {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.polski-inpost-picker__point {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6em;
+    margin-block-end: 0.4em;
+    padding: 0.6em 0.75em;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.polski-inpost-picker__point input {
+    flex: none;
+    margin: 0.25em 0 0;
+    accent-color: currentColor;
+}
+
+.polski-inpost-picker__point-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15em;
+}
+
+.polski-inpost-picker__point:has(:checked) {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+
+.polski-inpost-picker__meta {
+    font-size: var(--polski-fs-meta);
+    color: var(--polski-color-meta);
 }

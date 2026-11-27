@@ -1,9 +1,9 @@
 {
   "name": "polski/product-slider",
-  "version": "1.10.0",
+  "version": "1.54.1",
   "title": "Polski Product Slider",
   "description": "Dynamic merchandising slider for related, upsell, sale, and featured products.",
-  "category": "widgets",
+  "category": "polski",
   "icon": "images-alt2",
   "textdomain": "polski",
   "apiVersion": 3,

@@ -141,7 +141,8 @@ final class SettingsController extends RestController implements HasHooks
             $checkout = [];
         }
 
-        $checkout['order_button_text'] = sanitize_text_field($params['order_button_text'] ?? __('I order with an obligation to pay', 'polski'));
+        // Empty means the translated statutory wording (CheckoutHooks).
+        $checkout['order_button_text'] = sanitize_text_field((string) ($params['order_button_text'] ?? ''));
         $checkout['terms_checkbox_enabled'] = (bool) ($params['terms_enabled'] ?? true);
         $checkout['privacy_checkbox_enabled'] = (bool) ($params['privacy_enabled'] ?? true);
         $checkout['withdrawal_checkbox_enabled'] = (bool) ($params['withdrawal_enabled'] ?? true);
@@ -186,7 +187,9 @@ final class SettingsController extends RestController implements HasHooks
             $modules['legal_pages'] = true;
         }
 
-        if (! empty($params['order_button_text'])) {
+        // Empty text is the statutory default, so the field being present is
+        // what switches the module on.
+        if (isset($params['order_button_text'])) {
             $modules['checkout_button'] = true;
         }
 
@@ -228,7 +231,7 @@ final class SettingsController extends RestController implements HasHooks
         // already configured to point somewhere else).
         if (! empty($params['withdrawal_create_lookup_page']) && empty($withdrawal['lookup_page_id'])) {
             $lookupPageId = wp_insert_post([
-                'post_title' => __('Odstąpienie od umowy', 'polski'),
+                'post_title' => __('Withdrawal from the contract', 'polski'),
                 'post_content' => '[polski_withdrawal_lookup]',
                 'post_status' => 'publish',
                 'post_type' => 'page',
@@ -281,7 +284,17 @@ final class SettingsController extends RestController implements HasHooks
         }
 
         $input = $request->get_json_params();
-        $sanitized = Sanitizer::settingsArray($input, $this->defaults[$optionKey]);
+        if (! is_array($input)) {
+            // get_json_params() is null for an empty or non-JSON body; the
+            // sanitizer is strictly typed, so normalize to avoid a TypeError.
+            $input = [];
+        }
+        $stored = get_option($optionKey, []);
+        $sanitized = Sanitizer::settingsArray(
+            $input,
+            $this->defaults[$optionKey],
+            is_array($stored) ? $stored : [],
+        );
 
         update_option($optionKey, $sanitized);
 

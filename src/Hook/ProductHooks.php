@@ -7,6 +7,7 @@ defined('ABSPATH') || exit;
 
 use Polski\Contract\Bootable;
 use Polski\Contract\HasHooks;
+use Polski\Service\ConsumerInformationService;
 use Polski\Service\DeliveryTimeService;
 use Polski\Service\FoodService;
 use Polski\Service\PriceDisplayService;
@@ -26,8 +27,10 @@ final class ProductHooks implements Bootable, HasHooks
         private readonly DeliveryTimeService $deliveryTime,
         private readonly ProductInfoService $productInfo,
         private readonly FoodService $foodService,
+        private readonly ConsumerInformationService $consumerInfo,
         private readonly ShopmarkManager $shopmarks,
         private readonly TemplateLoader $templateLoader,
+        private readonly \Polski\Service\EnergyLabelService $energyLabel,
     ) {
     }
 
@@ -44,12 +47,13 @@ final class ProductHooks implements Bootable, HasHooks
         // "From {price}" for variable products (replaces price range with "od XX PLN").
         add_filter('woocommerce_get_price_html', [$this, 'filterVariablePriceHtml'], 10, 2);
 
+        // A selected variation brings its own unit price, Omnibus notice and delivery time.
+        add_filter('woocommerce_available_variation', [$this, 'addVariationMarks'], 10, 3);
+        add_action('wp_enqueue_scripts', [$this, 'enqueueVariationMarksScript'], 20);
+
         // Extend structured data for SEO.
         add_filter('woocommerce_structured_data_product', [$this, 'enrichStructuredData'], 10, 2);
-
-        // Clear structured data cache on product save
-        add_action('woocommerce_update_product', [$this, 'clearSchemaCache'], 10, 1);
-        add_action('woocommerce_new_product', [$this, 'clearSchemaCache'], 10, 1);
+        add_filter('polski/structured_data/variant', [$this, 'enrichStructuredData'], 10, 2);
     }
 
     /**
@@ -57,7 +61,62 @@ final class ProductHooks implements Bootable, HasHooks
      */
     public function filterVariablePriceHtml(string $priceHtml, \WC_Product $product): string
     {
-        return $this->priceDisplay->getFromPriceHtml($priceHtml, $product);
+        $priceHtml = $this->priceDisplay->getFromPriceHtml($priceHtml, $product);
+
+        // Annex VIII wants the energy arrow next to the price, so it rides the price HTML.
+        if ($priceHtml === '' || is_admin()) {
+            return $priceHtml;
+        }
+
+        $arrow = $this->energyLabel->getArrowHtml($product);
+
+        if ($arrow !== '') {
+            // Own handle: polski-frontend loads only on WooCommerce pages, not wherever this price HTML renders.
+            wp_enqueue_style('polski-energy-label', \Polski\Plugin::instance()->url('assets/css/energy-label.css'), [], \Polski\VERSION);
+        }
+
+        return $priceHtml . $arrow;
+    }
+
+    /**
+     * Append the variation's own price marks to the price WooCommerce shows once
+     * the shopper picks a variation. The summary marks describe the parent, so
+     * the script below hides them while a variation is selected.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function addVariationMarks(array $data, \WC_Product $product, \WC_Product $variation): array
+    {
+        $omnibus = \Polski\Util\OptionCache::get('polski_omnibus', []);
+        $showOmnibus = ! is_array($omnibus) || ($omnibus['show_on_single'] ?? true);
+
+        $marks = $this->priceDisplay->getUnitPriceHtml($variation)
+            . ($showOmnibus ? $this->priceDisplay->getOmnibusPriceHtml($variation) : '')
+            . $this->deliveryTime->getDeliveryTimeHtml($variation);
+
+        if ($marks !== '') {
+            $data['price_html'] = (string) ($data['price_html'] ?? '') . $marks;
+        }
+
+        return $data;
+    }
+
+    public function enqueueVariationMarksScript(): void
+    {
+        if (! is_product()) {
+            return;
+        }
+
+        wp_add_inline_script(
+            'wc-add-to-cart-variation',
+            'jQuery(function($){var m=".polski-unit-price,.polski-omnibus-price,.polski-delivery-time";'
+            // Only this product's marks: related and upsell items sit in their own
+            // .product inside it and keep theirs.
+            . 'function own(f){var p=f.closest(".product");return p.find(m).not(f.find(m)).filter(function(){return $(this).closest(".product").is(p);});}'
+            . '$(document.body).on("found_variation","form.variations_form",function(){own($(this)).hide();})'
+            . '.on("reset_data","form.variations_form",function(){own($(this)).show();});});',
+        );
     }
 
     /**
@@ -135,6 +194,24 @@ final class ProductHooks implements Bootable, HasHooks
             hookName: 'woocommerce_single_product_summary',
             priority: 36,
             callback: fn () => $this->renderSafetyInfo(),
+        ));
+
+        // Consumer information (Directive 2024/825, applies 27 September 2026).
+        $this->shopmarks->register(new Shopmark(
+            id: 'consumer_information',
+            location: Location::SingleProduct,
+            hookName: 'woocommerce_single_product_summary',
+            priority: 37,
+            callback: fn () => $this->renderConsumerInformation(),
+        ));
+
+        // Environmental claim substantiation (anti-greenwashing directive).
+        $this->shopmarks->register(new Shopmark(
+            id: 'green_claim',
+            location: Location::SingleProduct,
+            hookName: 'woocommerce_single_product_summary',
+            priority: 38,
+            callback: fn () => $this->renderGreenClaim(),
         ));
 
         // Food info (nutrients, allergens, ingredients).
@@ -227,6 +304,12 @@ final class ProductHooks implements Bootable, HasHooks
             return;
         }
 
+        $settings = \Polski\Util\OptionCache::get('polski_omnibus', []);
+
+        if (is_array($settings) && ! ($settings['show_on_single'] ?? true)) {
+            return;
+        }
+
         $html = $this->priceDisplay->getOmnibusPriceHtml($product);
 
         if ($html !== '') {
@@ -315,6 +398,42 @@ final class ProductHooks implements Bootable, HasHooks
         }
     }
 
+    private function renderConsumerInformation(): void
+    {
+        global $product;
+
+        if (! $product instanceof \WC_Product) {
+            return;
+        }
+
+        $html = $this->consumerInfo->getHtml($product);
+
+        if ($html !== '') {
+            $this->templateLoader->include('single-product/consumer-info', [
+                'consumer_html' => $html,
+                'product' => $product,
+            ]);
+        }
+    }
+
+    private function renderGreenClaim(): void
+    {
+        global $product;
+
+        if (! $product instanceof \WC_Product) {
+            return;
+        }
+
+        $html = $this->productInfo->getGreenClaimHtml($product);
+
+        if ($html !== '') {
+            $this->templateLoader->include('single-product/green-claim', [
+                'green_claim_html' => $html,
+                'product' => $product,
+            ]);
+        }
+    }
+
     private function renderFoodInfo(): void
     {
         global $product;
@@ -351,14 +470,10 @@ final class ProductHooks implements Bootable, HasHooks
             return $data;
         }
 
+        // Not cached: a 12-hour transient keyed on the product kept serving
+        // data after a settings or module change (a GTIN switched off stayed
+        // on the page). Every read below is already in the object cache.
         $productId = $product->get_id();
-        $cacheKey = 'polski_schema_' . $productId;
-        $cachedExtra = get_transient($cacheKey);
-
-        if ($cachedExtra !== false && is_array($cachedExtra)) {
-            return array_merge($data, $cachedExtra);
-        }
-
         $extraData = [];
 
         // Add Brand if available AND enabled
@@ -372,14 +487,34 @@ final class ProductHooks implements Bootable, HasHooks
             }
         }
 
-        // Add Manufacturer if available AND enabled
+        // Manufacturer: the name the page shows (manufacturer module) wins,
+        // the GPSR manufacturer is the fallback. Both obey the setting and
+        // their own module, so a switched-off source never reaches JSON-LD.
         if ($settings['schema_manufacturer'] ?? true) {
-            $manufacturer = $this->productInfo->getManufacturer($product);
+            $manufacturer = \Polski\Admin\ModulesPage::isModuleEnabled('manufacturer')
+                ? $this->productInfo->getManufacturer($product)
+                : '';
             if ($manufacturer !== '') {
                 $extraData['manufacturer'] = [
                     '@type' => 'Organization',
                     'name' => $manufacturer,
                 ];
+            } elseif (\Polski\Admin\ModulesPage::isModuleEnabled('gpsr')) {
+                $gpsrManufacturer = (string) get_post_meta($productId, '_polski_gpsr_manufacturer_name', true);
+                $gpsrContact = (string) get_post_meta($productId, '_polski_gpsr_manufacturer_contact', true);
+                if ($gpsrManufacturer !== '') {
+                    $extraData['manufacturer'] = [
+                        '@type' => 'Organization',
+                        'name' => $gpsrManufacturer,
+                    ];
+                    if ($gpsrContact !== '') {
+                        $extraData['manufacturer']['contactPoint'] = [
+                            '@type' => 'ContactPoint',
+                            'contactType' => 'product safety',
+                            'description' => $gpsrContact,
+                        ];
+                    }
+                }
             }
         }
 
@@ -405,103 +540,30 @@ final class ProductHooks implements Bootable, HasHooks
         if ($settings['schema_unit_price'] ?? true) {
             $unitPrice = $this->priceDisplay->getUnitPrice($product);
             if ($unitPrice !== null) {
+                // Schema.org has no unit-price property, so the figure rides in
+                // additionalProperty. The label used to be a hardcoded Polish
+                // string, printed as-is to every non-Polish shop.
                 $extraData['additionalProperty'][] = [
                     '@type' => 'PropertyValue',
-                    'name' => 'Cena jednostkowa',
+                    'name' => __('Unit price', 'polski'),
                     'value' => sprintf('%s / %s %s', $unitPrice->pricePerUnit, $unitPrice->baseAmount, $unitPrice->unit),
                 ];
-                
-                $extraData['polski_unit_price'] = [
-                    'price' => $unitPrice->pricePerUnit,
-                    'unit' => $unitPrice->unit,
-                    'base_amount' => $unitPrice->baseAmount,
-                ];
             }
         }
 
-        // Add Delivery Time (OfferShippingDetails) if available.
-        if ($settings['schema_delivery_time'] ?? true) {
-            $deliveryTime = $this->deliveryTime->getDeliveryTimeText($product);
-            if ($deliveryTime !== '') {
-                $extraData['shippingDetails'] = [
-                    '@type' => 'OfferShippingDetails',
-                    'deliveryTime' => [
-                        '@type' => 'ShippingDeliveryTime',
-                        'handlingTime' => [
-                            '@type' => 'QuantitativeValue',
-                            'minValue' => 0,
-                            'maxValue' => 1,
-                            'unitCode' => 'DAY',
-                        ],
-                        'transitTime' => [
-                            '@type' => 'QuantitativeValue',
-                            'minValue' => 1,
-                            'maxValue' => (int) preg_replace('/\D/', '', $deliveryTime) ?: 5,
-                            'unitCode' => 'DAY',
-                        ],
-                    ],
-                    'shippingDestination' => [
-                        '@type' => 'DefinedRegion',
-                        'addressCountry' => 'PL',
-                    ],
-                ];
-            }
-        }
+        // Shipping details (rate, handling and transit time) are added with the
+        // return policy by StructuredDataHooks through MerchantPolicySchema.
 
-        // Add GPSR (Product Safety) data if available.
-        $gpsrManufacturer = get_post_meta($productId, '_polski_manufacturer_name', true);
-        $gpsrContact = get_post_meta($productId, '_polski_manufacturer_contact', true);
-        if (! empty($gpsrManufacturer)) {
-            $manufacturerSchema = [
-                '@type' => 'Organization',
-                'name' => $gpsrManufacturer,
-            ];
-            if (! empty($gpsrContact)) {
-                $manufacturerSchema['contactPoint'] = [
-                    '@type' => 'ContactPoint',
-                    'contactType' => 'product safety',
-                    'description' => $gpsrContact,
-                ];
-            }
-            $extraData['manufacturer'] = $manufacturerSchema;
-        }
+        // No 'nutrition' here: NutritionInformation is not a Product property
+        // in Schema.org (it belongs to Recipe and MenuItem), so validators flag
+        // it. The nutrition table still renders on the product page.
 
-        // Add Food/Nutrition data if available.
-        $nutrients = get_post_meta($productId, '_polski_nutrients', true);
-        if (is_array($nutrients) && ! empty($nutrients)) {
-            $nutritionData = ['@type' => 'NutritionInformation'];
-            $nutrientMap = [
-                'energy_kcal' => 'calories',
-                'fat' => 'fatContent',
-                'saturated_fat' => 'saturatedFatContent',
-                'carbohydrates' => 'carbohydrateContent',
-                'sugars' => 'sugarContent',
-                'protein' => 'proteinContent',
-                'salt' => 'sodiumContent',
-                'fiber' => 'fiberContent',
-            ];
-            foreach ($nutrientMap as $metaKey => $schemaKey) {
-                if (isset($nutrients[$metaKey]) && $nutrients[$metaKey] !== '') {
-                    $unit = $metaKey === 'energy_kcal' ? ' kcal' : ' g';
-                    $nutritionData[$schemaKey] = $nutrients[$metaKey] . $unit;
-                }
-            }
-            if (count($nutritionData) > 1) {
-                $extraData['nutrition'] = $nutritionData;
-            }
+        // A variant node already lists its unmapped attributes here; add to
+        // that list instead of replacing it.
+        if (isset($extraData['additionalProperty'], $data['additionalProperty']) && is_array($data['additionalProperty'])) {
+            $extraData['additionalProperty'] = array_merge($data['additionalProperty'], $extraData['additionalProperty']);
         }
-
-        // Cache the additional generated schema array for 12 hours (cache gets invalidated on product save)
-        set_transient($cacheKey, $extraData, 12 * HOUR_IN_SECONDS);
 
         return array_merge($data, $extraData);
-    }
-
-    /**
-     * Clear the Schema.org object cache on product save.
-     */
-    public function clearSchemaCache(int $productId): void
-    {
-        delete_transient('polski_schema_' . $productId);
     }
 }

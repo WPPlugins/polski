@@ -6,6 +6,7 @@ namespace Polski\AI;
 defined('ABSPATH') || exit;
 
 use Polski\Contract\HasHooks;
+use Polski\Model\WithdrawalRequest;
 use Polski\Repository\WithdrawalRepository;
 
 /**
@@ -53,12 +54,18 @@ final class WithdrawalReasonClassifier implements HasHooks
 
     public function registerHooks(): void
     {
+        // Polski boots every service unconditionally, so a module's service has
+        // to refuse its own hooks. See WithdrawalEmailCta for what this cost.
+        if (! \Polski\Admin\ModulesPage::isModuleEnabled('withdrawal')) {
+            return;
+        }
+
         add_action('polski/withdrawal/requested', [$this, 'classify'], 50, 1);
         add_action('polski/withdrawal/guest_requested', [$this, 'classify'], 50, 1);
         add_action('polski/withdrawal/manual_registered', [$this, 'classify'], 50, 1);
     }
 
-    public function classify(int $withdrawalId): void
+    public function classify(int|WithdrawalRequest $withdrawal): void
     {
         if (! $this->enabled()) {
             return;
@@ -68,12 +75,17 @@ final class WithdrawalReasonClassifier implements HasHooks
             return;
         }
 
-        $withdrawal = $this->repository->findById($withdrawalId);
-        if ($withdrawal === null) {
+        $withdrawalModel = $withdrawal instanceof WithdrawalRequest
+            ? $withdrawal
+            : $this->repository->findById((int) $withdrawal);
+
+        if ($withdrawalModel === null) {
             return;
         }
 
-        $reason = trim((string) $withdrawal->reason);
+        $withdrawalId = $withdrawalModel->id;
+
+        $reason = trim((string) $withdrawalModel->reason);
         if (strlen($reason) < self::MIN_REASON_LENGTH) {
             return;
         }

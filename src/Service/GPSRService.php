@@ -117,11 +117,11 @@ final class GPSRService implements HasHooks
         $filledCount = count($filled);
 
         if ($filledCount >= 3) {
-            /* translators: %d: number of filled GPSR fields out of 8 */
-            echo '<span style="color:#46b450;" title="' . esc_attr(sprintf(__('%d/8 pól wypełnionych', 'polski'), $filledCount)) . '">&#10003;</span>';
+            /* translators: 1: number of filled GPSR fields, 2: number of GPSR fields */
+            echo '<span style="color:#46b450;" title="' . esc_attr(sprintf(__('%1$d of %2$d fields filled in', 'polski'), $filledCount, count($data))) . '">&#10003;</span>';
         } elseif ($filledCount > 0) {
-            /* translators: %d: number of filled GPSR fields out of 8 */
-            echo '<span style="color:#f0ad4e;" title="' . esc_attr(sprintf(__('%d/8 pól wypełnionych', 'polski'), $filledCount)) . '">&#9888;</span>';
+            /* translators: 1: number of filled GPSR fields, 2: number of GPSR fields */
+            echo '<span style="color:#f0ad4e;" title="' . esc_attr(sprintf(__('%1$d of %2$d fields filled in', 'polski'), $filledCount, count($data))) . '">&#9888;</span>';
         } else {
             echo '<span style="color:#ccc;">-</span>';
         }
@@ -134,16 +134,31 @@ final class GPSRService implements HasHooks
      */
     public function getGPSRData(\WC_Product $product): array
     {
-        return [
+        $data = [
             'manufacturer_name'    => (string) $product->get_meta('_polski_gpsr_manufacturer_name', true),
             'manufacturer_address' => (string) $product->get_meta('_polski_gpsr_manufacturer_address', true),
+            'manufacturer_contact' => (string) $product->get_meta('_polski_gpsr_manufacturer_contact', true),
+            'responsible_person'   => (string) $product->get_meta('_polski_gpsr_responsible_person', true),
+            'responsible_address'  => (string) $product->get_meta('_polski_gpsr_responsible_address', true),
+            'responsible_contact'  => (string) $product->get_meta('_polski_gpsr_responsible_contact', true),
             'importer_name'        => (string) $product->get_meta('_polski_gpsr_importer_name', true),
             'importer_address'     => (string) $product->get_meta('_polski_gpsr_importer_address', true),
-            'responsible_person'   => (string) $product->get_meta('_polski_gpsr_responsible_person', true),
+            'importer_contact'     => (string) $product->get_meta('_polski_gpsr_importer_contact', true),
             'product_identifier'   => (string) $product->get_meta('_polski_gpsr_product_identifier', true),
             'safety_warnings'      => (string) $product->get_meta('_polski_gpsr_safety_warnings', true),
             'instructions'         => (string) $product->get_meta('_polski_gpsr_instructions', true),
         ];
+
+        /**
+         * Filter the GPSR values shown for a product.
+         *
+         * The seam a shared responsibility profile hooks into: it fills the
+         * blanks and leaves anything typed on the product alone.
+         *
+         * @param array<string, string> $data
+         * @param \WC_Product           $product
+         */
+        return (array) apply_filters('polski/gpsr/data', $data, $product);
     }
 
     /**
